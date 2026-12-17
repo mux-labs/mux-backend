@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { LimitsService } from './limits.service';
+import { LimitsService, WalletLimits } from './limits.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 describe('LimitsService.checkLimits amount validation', () => {
@@ -146,6 +146,75 @@ describe('LimitsService.checkLimits amount validation', () => {
       expect(result.dailyLimit).toBe(100);
       expect(result.dailyUsed).toBe(0);
       expect(result.dailyRemaining).toBe(100);
+    });
+  });
+
+  describe('checkLimits signature contract', () => {
+    it('accepts (walletId: string, amount: string) and resolves a LimitCheckResult', async () => {
+      prisma.transaction.findMany.mockResolvedValue([]);
+
+      const result = await service.checkLimits('wallet-1', '10');
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          allowed: true,
+          dailyUsed: 0,
+          dailyRemaining: 1000,
+        }),
+      );
+      expect(typeof result.allowed).toBe('boolean');
+      expect(typeof result.dailyUsed).toBe('number');
+      expect(typeof result.dailyRemaining).toBe('number');
+    });
+
+    it('rejects an empty amount string with BadRequestException before querying Prisma', async () => {
+      await expect(service.checkLimits('wallet-1', '')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty walletId with BadRequestException before querying Prisma', async () => {
+      await expect(service.checkLimits('', '10')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getLimits signature contract', () => {
+    it('accepts a walletId string and resolves WalletLimits | null', async () => {
+      prisma.walletLimit.findUnique.mockResolvedValue({
+        walletId: 'wallet-1',
+        dailyLimit: 100,
+        perTransactionLimit: 10,
+      });
+
+      const result: WalletLimits | null = await service.getLimits('wallet-1');
+
+      expect(prisma.walletLimit.findUnique).toHaveBeenCalledWith({
+        where: { walletId: 'wallet-1' },
+      });
+      expect(result).toEqual({
+        walletId: 'wallet-1',
+        dailyLimit: 100,
+        perTransactionLimit: 10,
+      });
+    });
+
+    it('returns null when no limits exist for the wallet', async () => {
+      prisma.walletLimit.findUnique.mockResolvedValue(null);
+
+      const result: WalletLimits | null = await service.getLimits('wallet-1');
+
+      expect(result).toBeNull();
+    });
+
+    it('rejects an empty walletId with BadRequestException before querying Prisma', async () => {
+      await expect(service.getLimits('')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.walletLimit.findUnique).not.toHaveBeenCalled();
     });
   });
 
