@@ -266,4 +266,63 @@ describe('LimitsService.checkLimits amount validation', () => {
       expect(prisma.walletLimit.upsert).not.toHaveBeenCalled();
     });
 
-/* … truncated 1301 chars — edit only what you need near the top … */
+    it('accepts a zero daily limit and reaches Prisma', async () => {
+      prisma.walletLimit.upsert.mockResolvedValue({
+        walletId: 'wallet-1',
+        dailyLimit: 0,
+        perTransactionLimit: 10,
+      });
+
+      await service.setLimits('wallet-1', 0, 10);
+
+      expect(prisma.walletLimit.upsert).toHaveBeenCalledWith({
+        where: { walletId: 'wallet-1' },
+        update: { dailyLimit: 0, perTransactionLimit: 10 },
+        create: {
+          walletId: 'wallet-1',
+          dailyLimit: 0,
+          perTransactionLimit: 10,
+        },
+      });
+    });
+
+    it('holds the setLimits signature and rejects empty walletId with BadRequestException', async () => {
+      type SetLimits = (
+        walletId: string,
+        daily: number,
+        perTx: number,
+      ) => Promise<{ walletId: string; dailyLimit: number; perTransactionLimit: number }>;
+
+      const setLimits: SetLimits = service.setLimits.bind(service);
+      expect(typeof setLimits).toBe('function');
+      expect(setLimits.length).toBe(3);
+
+      await expect(setLimits('', 100, 10)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.walletLimit.upsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getLimits', () => {
+    it('returns null when the wallet has no limit row', async () => {
+      prisma.walletLimit.findUnique.mockResolvedValue(null);
+
+      await expect(service.getLimits('missing')).resolves.toBeNull();
+      expect(prisma.walletLimit.findUnique).toHaveBeenCalledWith({
+        where: { walletId: 'missing' },
+      });
+    });
+
+    it('returns both numbers when a limit row exists', async () => {
+      const row = {
+        walletId: 'wallet-1',
+        dailyLimit: 100,
+        perTransactionLimit: 10,
+      };
+      prisma.walletLimit.findUnique.mockResolvedValue(row);
+
+      const result = await service.getLimits('wallet-1');
+
+      expect(result).toEqual({ dailyLimit: 100, perTransactionLimit: 10 });
+    });
+  });
+});
