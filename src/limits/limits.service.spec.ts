@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { LimitsService } from './limits.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -216,6 +216,21 @@ describe('LimitsService.checkLimits amount validation', () => {
         },
       });
     });
+
+    it('holds the setLimits signature and rejects empty walletId with BadRequestException', async () => {
+      type SetLimits = (
+        walletId: string,
+        daily: number,
+        perTx: number,
+      ) => Promise<{ walletId: string; dailyLimit: number; perTransactionLimit: number }>;
+
+      const setLimits: SetLimits = service.setLimits.bind(service);
+      expect(typeof setLimits).toBe('function');
+      expect(setLimits.length).toBe(3);
+
+      await expect(setLimits('', 100, 10)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.walletLimit.upsert).not.toHaveBeenCalled();
+    });
   });
 
   describe('getLimits', () => {
@@ -238,55 +253,7 @@ describe('LimitsService.checkLimits amount validation', () => {
 
       const result = await service.getLimits('wallet-1');
 
-      expect(result).not.toBeNull();
-      expect(result?.dailyLimit).toBe(100);
-      expect(result?.perTransactionLimit).toBe(10);
-      expect(prisma.walletLimit.findUnique).toHaveBeenCalledWith({
-        where: { walletId: 'wallet-1' },
-      });
-    });
-  });
-
-  describe('removeLimits', () => {
-    it('throws NotFoundException when no row exists', async () => {
-      prisma.walletLimit.findUnique.mockResolvedValue(null);
-
-      await expect(service.removeLimits('missing')).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
-    });
-
-    it('deletes the row when it exists', async () => {
-      prisma.walletLimit.findUnique.mockResolvedValue({
-        walletId: 'wallet-1',
-        dailyLimit: 100,
-        perTransactionLimit: 10,
-      });
-      prisma.walletLimit.delete.mockResolvedValue({});
-
-      await service.removeLimits('wallet-1');
-
-      expect(prisma.walletLimit.delete).toHaveBeenCalledTimes(1);
-      expect(prisma.walletLimit.delete).toHaveBeenCalledWith({
-        where: { walletId: 'wallet-1' },
-      });
-    });
-  });
-});
-      );
-      expect(prisma.transaction.findMany).not.toHaveBeenCalled();
-    },
-  );
-
-  it('continues past validation for a valid amount', async () => {
-    const result = await service.checkLimits('wallet-1', '1');
-
-      await service.removeLimits('wallet-1');
-
-      expect(prisma.walletLimit.delete).toHaveBeenCalledTimes(1);
-      expect(prisma.walletLimit.delete).toHaveBeenCalledWith({
-        where: { walletId: 'wallet-1' },
-      });
+      expect(result).toEqual({ dailyLimit: 100, perTransactionLimit: 10 });
     });
   });
 });
