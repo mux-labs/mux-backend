@@ -33,4 +33,55 @@ describe('IdempotencyService', () => {
       expect(() => moduleRef.get(IdempotencyRecordStore)).toThrow();
     });
   });
+
+  describe('IdempotencyRecordStore deleteMany surface', () => {
+    it('exposes deleteMany as a single query on the store', async () => {
+      const deleteMany = jest.fn().mockResolvedValue({ count: 2 });
+      const store = {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        deleteMany,
+      };
+
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          IdempotencyService,
+          { provide: IdempotencyRecordStore, useValue: store },
+        ],
+      }).compile();
+
+      const resolved = moduleRef.get(IdempotencyRecordStore);
+      const result = await resolved.deleteMany({ where: { key: 'k' } });
+
+      expect(deleteMany).toHaveBeenCalledTimes(1);
+      expect(deleteMany).toHaveBeenCalledWith({ where: { key: 'k' } });
+      expect(result).toEqual({ count: 2 });
+    });
+
+    it('propagates failures from deleteMany', async () => {
+      const error = new Error('delete failed');
+      const deleteMany = jest.fn().mockRejectedValue(error);
+      const store = {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        deleteMany,
+      };
+
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          IdempotencyService,
+          { provide: IdempotencyRecordStore, useValue: store },
+        ],
+      }).compile();
+
+      const resolved = moduleRef.get(IdempotencyRecordStore);
+
+      await expect(resolved.deleteMany({ where: { key: 'k' } })).rejects.toThrow(
+        'delete failed',
+      );
+      expect(deleteMany).toHaveBeenCalledTimes(1);
+    });
+  });
 });
