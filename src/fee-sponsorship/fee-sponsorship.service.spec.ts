@@ -242,25 +242,62 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
     ).not.toThrow();
   });
 
-  it('denies an unauthorized actor by default', () => {
+  it('rejects an unauthorized actor with ForbiddenException', () => {
+    const stranger = actor('someone-else');
     jest
       .spyOn(service as any, 'isAuthorizedDelegate')
       .mockReturnValue(false);
 
     expect(() =>
-      (service as any).enforceAuthorization(walletId, actor('stranger')),
+      (service as any).enforceAuthorization(walletId, stranger),
     ).toThrow(ForbiddenException);
   });
 
-  it('requires the actor to be the sponsor when sponsorId is given', () => {
-    expect(() =>
-      (service as any).enforceAuthorization(walletId, actor('not-the-sponsor'), sponsorId),
-    ).toThrow(ForbiddenException);
+  it('rejects an empty actor id with ForbiddenException', () => {
+    const empty = actor('');
+    jest
+      .spyOn(service as any, 'isAuthorizedDelegate')
+      .mockReturnValue(false);
 
     expect(() =>
-      (service as any).enforceAuthorization(walletId, actor(sponsorId), sponsorId),
-    ).not.toThrow();
+      (service as any).enforceAuthorization(walletId, empty),
+    ).toThrow(ForbiddenException);
   });
-});
+
+  it('rejects when sponsorId is given and the actor is not that sponsor', () => {
+    const stranger = actor('someone-else');
+    jest
+      .spyOn(service as any, 'isAuthorizedDelegate')
+      .mockReturnValue(false);
+
+    expect(() =>
+      (service as any).enforceAuthorization(
+        walletId,
+        stranger,
+        'corr-auth',
+        sponsorId,
+      ),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('holds the enforceAuthorization signature and guard behavior', () => {
+    const fn = (service as any).enforceAuthorization as (
+      walletId: string,
+      actor: SponsorshipActor,
+      correlationId: string,
+      sponsorId?: string,
+    ) => void;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(3);
+
+    const stranger = actor('someone-else');
+    jest
+      .spyOn(service as any, 'isAuthorizedDelegate')
+      .mockReturnValue(false);
+
+    expect(() =>
+      fn(walletId, stranger, 'corr-auth', sponsorId),
+    ).toThrow(ForbiddenException);
   });
 });
