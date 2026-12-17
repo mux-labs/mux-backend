@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { IdempotencyRecordStore, IdempotencyService } from './idempotency.service';
+import { IdempotencyRecordStore, IdempotencyService, invalid } from './idempotency.service';
 
 describe('IdempotencyService', () => {
   describe('IdempotencyRecordStore DI token', () => {
@@ -82,6 +82,29 @@ describe('IdempotencyService', () => {
         'delete failed',
       );
       expect(deleteMany).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('invalid', () => {
+    it('returns a stable, ops-safe error code and message', () => {
+      const result = invalid('IDEMPOTENCY_KEY_REQUIRED', 'key is required');
+
+      expect(result).toEqual({
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+        message: 'key is required',
+      });
+    });
+
+    it('preserves the stable code even when the message changes', () => {
+      const first = invalid('IDEMPOTENCY_KEY_REQUIRED', 'key is required');
+      const second = invalid('IDEMPOTENCY_KEY_REQUIRED', 'a different human message');
+
+      expect(first.code).toBe(second.code);
+      expect(first.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    });
+
+    it('throws when called with an invalid code', () => {
+      expect(() => invalid('' as never, 'message')).toThrow();
     });
   });
 });
