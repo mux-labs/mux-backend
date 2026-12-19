@@ -301,3 +301,134 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
     ).toThrow(ForbiddenException);
   });
 });
+
+/**
+ * Regression tests for FeeSponsorshipService.findActiveBudget.
+ *
+ * These hold the private helper's signature and its guard behavior:
+ * - Signature stays (walletId: string, network: FeeSponsorshipNetwork)
+ *   returning Promise<FeeSponsorshipBudget | null>.
+ * - The lookup is always scoped to the wallet, the network, ACTIVE status and
+ *   non-deleted rows, so an empty or unauthorized wallet id can never match a
+ *   budget belonging to someone else.
+ */
+describe('FeeSponsorshipService.findActiveBudget', () => {
+  const walletId = 'wallet-1';
+
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+
+  const storedBudget = (overrides: Record<string, unknown> = {}) => ({
+    id: 'budget-1',
+    walletId,
+    sponsorId: 'sponsor-1',
+    limitAmount: '1000000',
+    remainingAmount: '1000000',
+    assetCode: null,
+    assetIssuer: null,
+    network: FeeSponsorshipNetwork.TESTNET,
+    status: FeeSponsorshipBudgetStatus.ACTIVE,
+    note: null,
+    idempotencyKey: null,
+    createdAt: new Date('2024-01-01T00:00:00Z'),
+    updatedAt: new Date('2024-01-01T00:00:00Z'),
+    deletedAt: null,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    prisma = {
+      feeSponsorshipBudget: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+    };
+    metrics = { incrementCounter: jest.fn() };
+    service = new FeeSponsorshipService(prisma as any, metrics as any);
+  });
+
+  it('holds the findActiveBudget signature and call shape', async () => {
+    const fn = (service as any).findActiveBudget as (
+      walletId: string,
+      network: FeeSponsorshipNetwork,
+    ) => Promise<unknown>;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+
+    await fn(walletId, FeeSponsorshipNetwork.TESTNET);
+
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+
+  it('returns null when no active budget matches', async () => {
+    const result = await (service as any).findActiveBudget(
+      walletId,
+      FeeSponsorshipNetwork.TESTNET,
+    );
+
+    expect(result).toBeNull();
+  });
+
+  it('returns the domain budget when an active budget matches', async () => {
+    prisma.feeSponsorshipBudget.findFirst.mockResolvedValue(storedBudget());
+
+    const result = await (service as any).findActiveBudget(
+      walletId,
+      FeeSponsorshipNetwork.TESTNET,
+    );
+
+    expect(result).toMatchObject({
+      id: 'budget-1',
+      walletId,
+      network: FeeSponsorshipNetwork.TESTNET,
+      status: FeeSponsorshipBudgetStatus.ACTIVE,
+    });
+  });
+
+  it('returns null for an empty wallet id and still scopes the lookup', async () => {
+    const result = await (service as any).findActiveBudget(
+      '',
+      FeeSponsorshipNetwork.TESTNET,
+    );
+
+    expect(result).toBeNull();
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId: '',
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+
+  it('scopes the lookup to the caller wallet for unauthorized input', async () => {
+    const strangerWalletId = 'wallet-stranger';
+
+    const result = await (service as any).findActiveBudget(
+      strangerWalletId,
+      FeeSponsorshipNetwork.MAINNET,
+    );
+
+    // The guard is the walletId/network scope in the where clause: the query
+    // must carry the caller's walletId, never a wildcard.
+    expect(result).toBeNull();
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId: strangerWalletId,
+        network: FeeSponsorshipNetwork.MAINNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+});
