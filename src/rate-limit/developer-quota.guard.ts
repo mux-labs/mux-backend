@@ -11,7 +11,7 @@ import {
 } from './rate-limit.service';
 
 /** The request shape the guard reads. */
-interface QuotaRequest {
+export interface QuotaRequest {
   apiKey?: { developer?: { id?: unknown } };
   set?: (name: string, value: string) => void;
 }
@@ -100,7 +100,7 @@ export class DeveloperQuotaGuard implements CanActivate {
    * client-supplied `developerId` — even "only if the key is missing" — would
    * hand an attacker a way to spend another tenant's quota.
    */
-  private resolveDeveloperId(request: QuotaRequest): string {
+  resolveDeveloperId(request: QuotaRequest): string {
     const id = request.apiKey?.developer?.id;
     return typeof id === 'string' ? id : '';
   }

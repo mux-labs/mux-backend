@@ -1,43 +1,67 @@
 import { ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
-import {
-  DeveloperQuotaGuard,
-  resolveDeveloperId,
-} from './developer-quota.guard';
+import { DeveloperQuotaGuard, QuotaRequest } from './developer-quota.guard';
 import { DeveloperQuotaErrorCode } from './rate-limit.service';
 
-describe('resolveDeveloperId', () => {
+describe('DeveloperQuotaGuard.resolveDeveloperId', () => {
+  const buildGuard = () =>
+    new DeveloperQuotaGuard({
+      isQuotaEnabled: () => true,
+      consume: () => ({ allowed: true }),
+    } as never);
+
+  it('holds the resolveDeveloperId(request: QuotaRequest): string signature', () => {
+    const guard = buildGuard();
+    const resolveDeveloperId: (request: QuotaRequest) => string =
+      guard.resolveDeveloperId.bind(guard);
+
+    expect(typeof guard.resolveDeveloperId).toBe('function');
+    expect(guard.resolveDeveloperId.length).toBe(1);
+    expect(resolveDeveloperId).toBeInstanceOf(Function);
+  });
+
   it('returns the developer id from the authenticated API key context', () => {
-    const request = {
+    const guard = buildGuard();
+    const request: QuotaRequest = {
       apiKey: { developer: { id: 'dev-from-key' } },
-    } as any;
+    };
 
-    expect(resolveDeveloperId(request)).toBe('dev-from-key');
+    expect(guard.resolveDeveloperId(request)).toBe('dev-from-key');
   });
 
-  it('does not fall back to a client-supplied developerId when the API key is missing', () => {
-    const request = {
-      developerId: 'attacker-supplied',
-    } as any;
+  it('returns an empty string when the API key is missing', () => {
+    const guard = buildGuard();
+    const request = { developerId: 'attacker-supplied' } as QuotaRequest;
 
-    expect(resolveDeveloperId(request)).toBeUndefined();
+    expect(guard.resolveDeveloperId(request)).toBe('');
   });
 
-  it('does not fall back to a client-supplied developerId when the key has no developer', () => {
+  it('returns an empty string when the key has no developer', () => {
+    const guard = buildGuard();
     const request = {
       apiKey: {},
       developerId: 'attacker-supplied',
-    } as any;
+    } as QuotaRequest;
 
-    expect(resolveDeveloperId(request)).toBeUndefined();
+    expect(guard.resolveDeveloperId(request)).toBe('');
+  });
+
+  it('returns an empty string when the developer id is not a string', () => {
+    const guard = buildGuard();
+    const request = {
+      apiKey: { developer: { id: 42 } },
+    } as unknown as QuotaRequest;
+
+    expect(guard.resolveDeveloperId(request)).toBe('');
   });
 
   it('ignores a client-supplied developerId even when a valid key developer is present', () => {
+    const guard = buildGuard();
     const request = {
       apiKey: { developer: { id: 'dev-from-key' } },
       developerId: 'attacker-supplied',
-    } as any;
+    } as QuotaRequest;
 
-    expect(resolveDeveloperId(request)).toBe('dev-from-key');
+    expect(guard.resolveDeveloperId(request)).toBe('dev-from-key');
   });
 });
 
