@@ -86,3 +86,52 @@ describe('toInt', () => {
     expect(config.windowMs).toBe(60_000);
   });
 });
+
+describe('resolveDeveloperQuotaConfig', () => {
+  it('is deny-by-default and uses the documented defaults', () => {
+    const config = resolveDeveloperQuotaConfig({});
+
+    expect(config.enabled).toBe(false);
+    expect(config.limitRpm).toBe(600);
+    expect(config.windowMs).toBe(60_000);
+  });
+
+  it('enables enforcement only for an explicit truthy value', () => {
+    expect(
+      resolveDeveloperQuotaConfig({ DEVELOPER_QUOTAS_ENABLED: 'true' }).enabled,
+    ).toBe(true);
+    expect(
+      resolveDeveloperQuotaConfig({ DEVELOPER_QUOTAS_ENABLED: 'maybe' }).enabled,
+    ).toBe(false);
+  });
+
+  it('clamps out-of-range integers instead of rejecting them', () => {
+    expect(
+      resolveDeveloperQuotaConfig({ DEVELOPER_QUOTA_DEFAULT_RPM: '0' }).limitRpm,
+    ).toBe(1);
+    expect(
+      resolveDeveloperQuotaConfig({ DEVELOPER_QUOTA_DEFAULT_RPM: '-5' }).limitRpm,
+    ).toBe(1);
+    expect(
+      resolveDeveloperQuotaConfig({
+        DEVELOPER_QUOTA_DEFAULT_RPM: String(MAX_DEVELOPER_QUOTA_RPM * 10),
+      }).limitRpm,
+    ).toBe(MAX_DEVELOPER_QUOTA_RPM);
+    expect(
+      resolveDeveloperQuotaConfig({ DEVELOPER_QUOTA_WINDOW_MS: '0' }).windowMs,
+    ).toBe(1);
+    expect(
+      resolveDeveloperQuotaConfig({ DEVELOPER_QUOTA_WINDOW_MS: '-100' }).windowMs,
+    ).toBe(1);
+  });
+
+  it('falls back to the default for invalid integer values', () => {
+    const config = resolveDeveloperQuotaConfig({
+      DEVELOPER_QUOTA_DEFAULT_RPM: 'not-a-number',
+      DEVELOPER_QUOTA_WINDOW_MS: '1.5',
+    });
+
+    expect(config.limitRpm).toBe(600);
+    expect(config.windowMs).toBe(60_000);
+  });
+});
