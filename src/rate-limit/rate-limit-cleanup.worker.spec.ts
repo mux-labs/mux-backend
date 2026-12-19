@@ -115,6 +115,38 @@ describe('RateLimitCleanupWorker', () => {
     });
   });
 
+  describe('onModuleDestroy', () => {
+    it('takes no parameters and returns void', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
+
+      expect(worker.onModuleDestroy.length).toBe(0);
+      expect(worker.onModuleDestroy()).toBeUndefined();
+    });
+
+    it('clears the timer and returns undefined when enabled', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
+      worker.onModuleInit();
+      const timer = (worker as unknown as { timer: NodeJS.Timeout | null })
+        .timer;
+      expect(timer).not.toBeNull();
+
+      expect(worker.onModuleDestroy()).toBeUndefined();
+      expect(
+        (worker as unknown as { timer: NodeJS.Timeout | null }).timer,
+      ).toBeNull();
+      clearInterval(timer as NodeJS.Timeout);
+    });
+
+    it('is a no-op returning undefined when the worker is disabled', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'false' });
+
+      expect(worker.onModuleDestroy()).toBeUndefined();
+      expect(
+        (worker as unknown as { timer: NodeJS.Timeout | null }).timer,
+      ).toBeNull();
+    });
+  });
+
   describe('fail-closed, non-fatal', () => {
     it('resolves to 0 when cleanupOldRecords rejects', async () => {
       worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
