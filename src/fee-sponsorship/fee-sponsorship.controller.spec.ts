@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { FeeSponsorshipController } from './fee-sponsorship.controller';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import { FeeSponsorshipErrorCode } from './fee-sponsorship-error-codes';
+import type { SponsorshipActor } from './domain/fee-sponsorship-budget.model';
 
 describe('FeeSponsorshipController.extractActor', () => {
   let controller: FeeSponsorshipController;
@@ -15,15 +16,27 @@ describe('FeeSponsorshipController.extractActor', () => {
   const extractActor = (
     req: Partial<Request>,
     idempotencyKey?: string,
-  ) =>
+  ): SponsorshipActor =>
     (
       controller as unknown as {
         extractActor: (
           req: Request,
           idempotencyKey?: string,
-        ) => { subjectId: string; role: string; correlationId?: string };
+        ) => SponsorshipActor;
       }
     ).extractActor(req as Request, idempotencyKey);
+
+  it('holds the extractActor signature (req, idempotencyKey?) => SponsorshipActor', () => {
+    const fn = (
+      controller as unknown as {
+        extractActor: (req: Request, idempotencyKey?: string) => SponsorshipActor;
+      }
+    ).extractActor;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+    expect(fn.constructor.name).toBe('Function');
+  });
 
   it('derives the actor subject from the authenticated API key developer', () => {
     const req = {
@@ -74,5 +87,37 @@ describe('FeeSponsorshipController.extractActor', () => {
 
     expect(() => extractActor(emptyReq)).toThrow(UnauthorizedException);
     expect(() => extractActor(nonStringReq)).toThrow(UnauthorizedException);
+  });
+
+  it('returns the full SponsorshipActor value for an authorized request', () => {
+    const req = {
+      apiKeyContext: { developerId: 'dev-123' },
+    } as unknown as Partial<Request>;
+
+    expect(extractActor(req, 'idem-9')).toEqual({
+      subjectId: 'dev-123',
+      role: 'owner',
+      correlationId: 'idem-9',
+    });
+  });
+
+  it('throws UNATTRIBUTED_ACTOR for empty or unauthorized input', () => {
+    const unauthorizedReq = {
+      apiKeyContext: { developerId: '' },
+    } as unknown as Partial<Request>;
+
+    expect(() => extractActor(unauthorizedReq)).toThrow(UnauthorizedException);
+    try {
+      extractActor(unauthorizedReq);
+    } catch (err) {
+      const response = (err as UnauthorizedException).getResponse() as {
+        code: string;
+        message: string;
+      };
+      expect(response.code).toBe(FeeSponsorshipErrorCode.UNATTRIBUTED_ACTOR);
+      expect(response.message).toBe(
+        'Request is not attributable to an authenticated developer',
+      );
+    }
   });
 });
