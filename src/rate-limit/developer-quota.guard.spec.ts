@@ -185,3 +185,88 @@ describe('DeveloperQuotaGuard.setHeader', () => {
     ).toBeUndefined();
   });
 });
+
+describe('DeveloperQuotaGuard.setRateLimitHeaders', () => {
+  const buildGuard = () =>
+    new DeveloperQuotaGuard({
+      isQuotaEnabled: () => true,
+      consume: () => ({ allowed: true }),
+    } as never);
+
+  const callSetRateLimitHeaders = (
+    guard: DeveloperQuotaGuard,
+    request: QuotaRequest,
+    limitRpm: number,
+    remaining: number,
+  ): void =>
+    (
+      guard as unknown as {
+        setRateLimitHeaders: (
+          request: QuotaRequest,
+          limitRpm: number,
+          remaining: number,
+        ) => void;
+      }
+    ).setRateLimitHeaders(request, limitRpm, remaining);
+
+  it('holds the setRateLimitHeaders(request: QuotaRequest, limitRpm: number, remaining: number): void signature', () => {
+    const guard = buildGuard();
+    const setRateLimitHeaders: (
+      request: QuotaRequest,
+      limitRpm: number,
+      remaining: number,
+    ) => void = (
+      guard as unknown as {
+        setRateLimitHeaders: (
+          request: QuotaRequest,
+          limitRpm: number,
+          remaining: number,
+        ) => void;
+      }
+    ).setRateLimitHeaders.bind(guard);
+
+    expect(typeof setRateLimitHeaders).toBe('function');
+    expect(setRateLimitHeaders.length).toBe(3);
+    expect(setRateLimitHeaders).toBeInstanceOf(Function);
+  });
+
+  it('sets the X-RateLimit-Limit and X-RateLimit-Remaining headers', () => {
+    const guard = buildGuard();
+    const set = jest.fn();
+    const request: QuotaRequest = { set };
+
+    callSetRateLimitHeaders(guard, request, 60, 42);
+
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(set).toHaveBeenCalledWith('X-RateLimit-Limit', '60');
+    expect(set).toHaveBeenCalledWith('X-RateLimit-Remaining', '42');
+  });
+
+  it('falls back to limitRpm when remaining is not finite', () => {
+    const guard = buildGuard();
+    const set = jest.fn();
+    const request: QuotaRequest = { set };
+
+    callSetRateLimitHeaders(guard, request, 60, Number.NaN);
+
+    expect(set).toHaveBeenCalledWith('X-RateLimit-Remaining', '60');
+  });
+
+  it('returns undefined and does not throw for an empty request', () => {
+    const guard = buildGuard();
+
+    expect(
+      callSetRateLimitHeaders(guard, {} as QuotaRequest, 60, 42),
+    ).toBeUndefined();
+  });
+
+  it('returns undefined and does not throw for an unauthorized request without a setter', () => {
+    const guard = buildGuard();
+    const request = {
+      apiKey: {},
+      developerId: 'attacker-supplied',
+    } as QuotaRequest;
+
+    expect(callSetRateLimitHeaders(guard, request, 60, 0)).toBeUndefined();
+  });
+});
