@@ -67,6 +67,18 @@ describe('UsersService', () => {
 
       expect(idempotentUserService.findOrCreateUser).not.toHaveBeenCalled();
     });
+
+    it('throws BadRequestException for a whitespace-only authId and does not delegate', async () => {
+      await expect(
+        service.findOrCreateUser('   ', {} as any, 'idem-key-1', {} as any),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(idempotentUserService.findOrCreateUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps the four-argument signature (authId, actorContext, idempotencyKey, requestContext)', () => {
+      expect(service.findOrCreateUser.length).toBe(4);
+    });
   });
 
   describe('findUserByAuthId', () => {
