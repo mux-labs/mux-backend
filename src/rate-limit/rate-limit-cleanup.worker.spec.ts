@@ -38,6 +38,30 @@ describe('RateLimitCleanupWorker', () => {
     );
   });
 
+  describe('isEnabled signature', () => {
+    it('takes no arguments and returns a boolean', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
+
+      const isEnabled: () => boolean = worker.isEnabled.bind(worker);
+      expect(worker.isEnabled.length).toBe(0);
+      expect(typeof worker.isEnabled()).toBe('boolean');
+      expect(isEnabled()).toBe(true);
+    });
+
+    it('returns false for empty input (deny-by-default)', () => {
+      worker = build({});
+
+      expect(worker.isEnabled()).toBe(false);
+    });
+
+    it('returns false for unauthorized input and ignores extra arguments', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'false' });
+
+      const call = worker.isEnabled as (...args: unknown[]) => boolean;
+      expect(call.call(worker, 'unauthorized', { admin: true })).toBe(false);
+    });
+  });
+
   describe('re-entrancy guard', () => {
     it('skips an overlapping run while a previous pass is in flight', async () => {
       worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
