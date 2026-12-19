@@ -431,6 +431,64 @@ describe('FeeSponsorshipService', () => {
     });
   });
 
+  describe('parseAmount', () => {
+    type ParseAmount = (value: string, correlationId: string) => bigint;
+
+    const parseAmount = (value: string, correlationId: string): bigint =>
+      (service as unknown as { parseAmount: ParseAmount }).parseAmount(
+        value,
+        correlationId,
+      );
+
+    it('keeps the (value: string, correlationId: string) call shape', () => {
+      expect(service).toHaveProperty('parseAmount');
+      expect(typeof (service as unknown as { parseAmount: unknown }).parseAmount).toBe(
+        'function',
+      );
+      expect(parseAmount.length).toBe(2);
+      expect(parseAmount('1000000', 'corr-123')).toBe(BigInt('1000000'));
+    });
+
+    it('returns the parsed bigint for a non-negative integer string', () => {
+      expect(parseAmount('0', 'corr-123')).toBe(BigInt(0));
+      expect(parseAmount('123456789', 'corr-123')).toBe(BigInt('123456789'));
+    });
+
+    it('rejects empty input with INVALID_INPUT and the correlationId', () => {
+      let error: unknown;
+      try {
+        parseAmount('', 'corr-empty');
+      } catch (e) {
+        error = e;
+      }
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect((error as BadRequestException).getResponse()).toEqual({
+        code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        message: 'Amounts must be non-negative integer strings',
+        correlationId: 'corr-empty',
+      });
+    });
+
+    it('rejects unauthorized/non-numeric input with INVALID_INPUT and the correlationId', () => {
+      for (const value of ['-100', 'abc', '1.5', ' 10', '10 ', '0x10']) {
+        let error: unknown;
+        try {
+          parseAmount(value, 'corr-unauthorized');
+        } catch (e) {
+          error = e;
+        }
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error as BadRequestException).getResponse()).toEqual({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+          message: 'Amounts must be non-negative integer strings',
+          correlationId: 'corr-unauthorized',
+        });
+      }
+    });
+  });
+
   describe('fail-closed on dependency outage', () => {
     it('should return 503 when DB is unavailable for listBudgets', async () => {
       (mockPrisma.feeSponsorshipBudget!.findMany as jest.Mock).mockRejectedValue(

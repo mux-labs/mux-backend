@@ -304,14 +304,16 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
 });
 
 /**
- * Regression tests for FeeSponsorshipService.closeBudget.
+ * Regression tests for FeeSponsorshipService.findActiveBudget.
  *
- * These hold the closeBudget signature and its deny-by-default guard:
- * - closeBudget(budgetId: string, actor: SponsorshipActor)
- * - Missing budgets fail with 404 BUDGET_NOT_FOUND.
- * - Unauthorized actors fail with 403 NOT_AUTHORIZED.
+ * These hold the private helper's signature and its guard behavior:
+ * - Signature stays (walletId: string, network: FeeSponsorshipNetwork)
+ *   returning Promise<FeeSponsorshipBudget | null>.
+ * - The lookup is always scoped to the wallet, the network, ACTIVE status and
+ *   non-deleted rows, so an empty or unauthorized wallet id can never match a
+ *   budget belonging to someone else.
  */
-describe('FeeSponsorshipService.closeBudget', () => {
+describe('FeeSponsorshipService.findActiveBudget', () => {
   const walletId = 'wallet-1';
   const sponsorId = 'sponsor-1';
 
@@ -336,6 +338,7 @@ describe('FeeSponsorshipService.closeBudget', () => {
     network: FeeSponsorshipNetwork.TESTNET,
     status: FeeSponsorshipBudgetStatus.ACTIVE,
     note: null,
+    idempotencyKey: null,
     createdAt: new Date('2024-01-01T00:00:00Z'),
     updatedAt: new Date('2024-01-01T00:00:00Z'),
     deletedAt: null,
@@ -353,14 +356,108 @@ describe('FeeSponsorshipService.closeBudget', () => {
     service = new FeeSponsorshipService(prisma as any, metrics as any);
   });
 
-  it('holds the closeBudget signature', () => {
-    const fn = service.closeBudget as (
-      budgetId: string,
-      actor: SponsorshipActor,
+  it('holds the findActiveBudget signature and call shape', async () => {
+    const fn = (service as any).findActiveBudget as (
+      walletId: string,
+      network: FeeSponsorshipNetwork,
     ) => Promise<unknown>;
 
     expect(typeof fn).toBe('function');
     expect(fn.length).toBe(2);
+
+    await fn(walletId, FeeSponsorshipNetwork.TESTNET);
+
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+
+
+    ) => Promise<unknown>;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+
+    await fn(walletId, FeeSponsorshipNetwork.TESTNET);
+
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+
+  it('returns null when no active budget matches', async () => {
+    const result = await (service as any).findActiveBudget(
+      walletId,
+      FeeSponsorshipNetwork.TESTNET,
+    );
+
+    expect(result).toBeNull();
+  });
+
+  it('returns the domain budget when an active budget matches', async () => {
+    prisma.feeSponsorshipBudget.findFirst.mockResolvedValue(storedBudget());
+
+    const result = await (service as any).findActiveBudget(
+      walletId,
+      FeeSponsorshipNetwork.TESTNET,
+    );
+
+    expect(result).toMatchObject({
+      id: 'budget-1',
+      walletId,
+      network: FeeSponsorshipNetwork.TESTNET,
+      status: FeeSponsorshipBudgetStatus.ACTIVE,
+    });
+  });
+
+  it('returns null for an empty wallet id and still scopes the lookup', async () => {
+    const result = await (service as any).findActiveBudget(
+      '',
+      FeeSponsorshipNetwork.TESTNET,
+    );
+
+    expect(result).toBeNull();
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId: '',
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+
+  it('scopes the lookup to the caller wallet for unauthorized input', async () => {
+    const strangerWalletId = 'wallet-stranger';
+
+    const result = await (service as any).findActiveBudget(
+      strangerWalletId,
+      FeeSponsorshipNetwork.MAINNET,
+    );
+
+    // The guard is the walletId/network scope in the where clause: the query
+    // must carry the caller's walletId, never a wildcard.
+    expect(result).toBeNull();
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId: strangerWalletId,
+        network: FeeSponsorshipNetwork.MAINNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
   });
 
   it('rejects an empty budget id with 404 BUDGET_NOT_FOUND', async () => {
@@ -491,5 +588,6 @@ describe('FeeSponsorshipService.validateCreateDto', () => {
         }),
       }),
     );
+  });
   });
 });
