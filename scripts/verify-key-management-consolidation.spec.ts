@@ -1,6 +1,8 @@
 import {
   checkDenyByDefaultAuthz,
+  checkEnvelopeAtRest,
   checkNoStellarKeypairInMoneyPath,
+  ENVELOPE_AT_REST_FIELDS,
   type FileMap,
   type VerificationResult,
 } from './verify-key-management-consolidation';
@@ -190,5 +192,89 @@ describe('checkNoStellarKeypairInMoneyPath', () => {
     const result = checkNoStellarKeypairInMoneyPath(files);
     expect(result.status).toBe('pass');
     expect(result.locations).toEqual([]);
+  });
+});
+
+describe('checkEnvelopeAtRest', () => {
+  const SCHEMA = 'prisma/schema.prisma';
+
+  const walletSchema = (fields: string[]): FileMap => ({
+    [SCHEMA]: [
+      'model Wallet {',
+      '  id String @id',
+      ...fields.map((field) => `  ${field}`),
+      '}',
+      '',
+      'model Payment {',
+      '  id String @id',
+      '}',
+    ].join('\n'),
+  });
+
+  const envelopeFields = [
+    'encryptedSecret String',
+    'encryptionVersion Int',
+    'keyVersion Int',
+  ];
+
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkEnvelopeAtRest;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('passes when the Wallet model carries the versioned envelope fields', () => {
+    const result = checkEnvelopeAtRest(walletSchema(envelopeFields));
+    expect(result.id).toBe('KMV-004');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('pass');
+    expect(result.locations).toEqual([]);
+    expect(result.message).toMatch(/versioned envelope/i);
+    expect(result.message).toMatch(/never be stored in plaintext/i);
+  });
+
+  it('fails closed when prisma/schema.prisma is missing', () => {
+    const result = checkEnvelopeAtRest({});
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual([SCHEMA]);
+    expect(result.message).toMatch(/not found/i);
+  });
+
+  it('fails when the Wallet model stores key material in plaintext only', () => {
+    const result = checkEnvelopeAtRest(walletSchema(['secretKey String']));
+    expect(result.status).toBe('fail');
+    expect(result.message).toContain('Key material must never be stored in plaintext.');
+    expect(result.locations).toEqual(
+      ENVELOPE_AT_REST_FIELDS.map((field) => `${SCHEMA}:model Wallet (${field})`),
+    );
+  });
+
+  it('fails when any single envelope field is missing from the Wallet model', () => {
+    for (const field of ENVELOPE_AT_REST_FIELDS) {
+      const partial = envelopeFields.filter((line) => !line.startsWith(field));
+      const result = checkEnvelopeAtRest(walletSchema(partial));
+      expect(result.status).toBe('fail');
+      expect(result.message).toContain(field);
+      expect(result.locations).toEqual([`${SCHEMA}:model Wallet (${field})`]);
+    }
+  });
+
+  it('ignores envelope fields declared on a model other than Wallet', () => {
+    const files: FileMap = {
+      [SCHEMA]: [
+        'model Wallet {',
+        '  id String @id',
+        '}',
+        '',
+        'model CustodyKey {',
+        ...envelopeFields.map((field) => `  ${field}`),
+        '}',
+      ].join('\n'),
+    };
+    const result = checkEnvelopeAtRest(files);
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual(
+      ENVELOPE_AT_REST_FIELDS.map((field) => `${SCHEMA}:model Wallet (${field})`),
+    );
   });
 });
