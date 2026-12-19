@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { LimitsService, WalletLimits } from './limits.service';
 import { PrismaService } from '../prisma/prisma.service';
 
