@@ -23,7 +23,9 @@ import {
   BadRequestException,
   ConflictException,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { FeeSponsorshipController } from '../src/fee-sponsorship/fee-sponsorship.controller';
 
 describe('FeeSponsorshipService', () => {
   let service: FeeSponsorshipService;
@@ -497,5 +499,112 @@ describe('FeeSponsorshipService', () => {
 
       await expect(service.listBudgets('wallet-1', mockActor)).rejects.toThrow(ServiceUnavailableException);
     });
+  });
+});
+
+describe('FeeSponsorshipController.updateBudget', () => {
+  let controller: FeeSponsorshipController;
+  let mockService: { updateBudget: jest.Mock };
+
+  const budgetRecord = {
+    id: 'budget-1',
+    walletId: 'wallet-1',
+    sponsorId: 'sponsor-1',
+    limitAmount: '1000000',
+    remainingAmount: '1000000',
+    assetCode: null,
+    assetIssuer: null,
+    network: FeeSponsorshipNetwork.TESTNET,
+    status: FeeSponsorshipBudgetStatus.ACTIVE,
+    note: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+    deletedAt: null,
+  };
+
+  beforeEach(() => {
+    mockService = { updateBudget: jest.fn().mockResolvedValue(budgetRecord) };
+    controller = new FeeSponsorshipController(mockService as any);
+  });
+
+  it('keeps the (id, body, req) signature and forwards the actor derived from req', async () => {
+    expect(FeeSponsorshipController.prototype.updateBudget.length).toBe(3);
+
+    const body: UpdateFeeSponsorshipBudgetDto = {
+      limitAmount: '2000000',
+      idempotencyKey: 'corr-1',
+    };
+    const req = { apiKeyContext: { developerId: 'dev-1' } } as any;
+
+    const result = await controller.updateBudget('budget-1', body, req);
+
+    expect(mockService.updateBudget).toHaveBeenCalledTimes(1);
+    expect(mockService.updateBudget).toHaveBeenCalledWith('budget-1', body, {
+      subjectId: 'dev-1',
+      role: 'owner',
+      correlationId: 'corr-1',
+    });
+    expect(result.id).toBe('budget-1');
+  });
+
+  it('rejects an unauthorized request with no authenticated developer', async () => {
+    const body: UpdateFeeSponsorshipBudgetDto = { note: 'updated' };
+
+    await expect(
+      controller.updateBudget('budget-1', body, {} as any),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(mockService.updateBudget).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty developer id on the request', async () => {
+    const body: UpdateFeeSponsorshipBudgetDto = {};
+
+    await expect(
+      controller.updateBudget('budget-1', body, {
+        apiKeyContext: { developerId: '' },
+      } as any),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(mockService.updateBudget).not.toHaveBeenCalled();
+  });
+});
+
+describe('FeeSponsorshipController.listBudgets', () => {
+  let controller: FeeSponsorshipController;
+  let mockService: { listBudgets: jest.Mock };
+
+  beforeEach(() => {
+    mockService = {
+      listBudgets: jest.fn().mockResolvedValue({ items: [], nextCursor: null }),
+    };
+    controller = new FeeSponsorshipController(mockService as any);
+  });
+
+  it('keeps the (query) signature and returns an empty page for empty input', async () => {
+    expect(FeeSponsorshipController.prototype.listBudgets.length).toBe(1);
+
+    const query = {
+      walletId: 'wallet-1',
+      network: FeeSponsorshipNetwork.TESTNET,
+      limit: 20,
+      cursor: undefined,
+    } as any;
+
+    const result = await controller.listBudgets(query);
+
+    expect(mockService.listBudgets).toHaveBeenCalledTimes(1);
+    expect(mockService.listBudgets).toHaveBeenCalledWith(
+      'wallet-1',
+      expect.objectContaining({ subjectId: 'dev-1', role: 'owner' }),
+      FeeSponsorshipNetwork.TESTNET,
+      { limit: 20, cursor: undefined },
+    );
+    expect(result).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('rejects an unauthorized request with no authenticated developer', async () => {
+    await expect(
+      controller.listBudgets({ walletId: 'wallet-1' } as any),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(mockService.listBudgets).not.toHaveBeenCalled();
   });
 });

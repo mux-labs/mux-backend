@@ -81,7 +81,10 @@ describe('FeeSponsorshipController.extractActor', () => {
   });
 });
 
-describe('FeeSponsorshipController.createBudget', () => {
+describe('FeeSponsorshipController.getBudget', () => {
+  let controller: FeeSponsorshipController;
+  let getBudgetService: jest.Mock;
+
   const budget = {
     id: 'budget-1',
     walletId: 'wallet-1',
@@ -95,17 +98,112 @@ describe('FeeSponsorshipController.createBudget', () => {
     note: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    deletedAt: null,
   };
 
-  let createBudgetMock: jest.Mock;
-  let controller: FeeSponsorshipController;
-
   beforeEach(() => {
-    createBudgetMock = jest.fn().mockResolvedValue(budget);
+    getBudgetService = jest.fn().mockResolvedValue(budget);
     const service = {
-      createBudget: createBudgetMock,
+      getBudget: getBudgetService,
     } as unknown as FeeSponsorshipService;
     controller = new FeeSponsorshipController(service);
+  });
+
+  it('keeps the (id, idempotencyKey, req) signature and returns the mapped budget', async () => {
+    // Compile-time guard: the parameter list and return type must not widen.
+    const getBudget: (
+      id: string,
+      idempotencyKey: string | undefined,
+      req: Request,
+    ) => Promise<FeeSponsorshipBudgetResponse> =
+      controller.getBudget.bind(controller);
+    expect(getBudget).toBeDefined();
+    expect(controller.getBudget.length).toBe(3);
+
+    const req = {
+      apiKeyContext: { developerId: 'dev-123' },
+    } as unknown as Request;
+
+    const result = await controller.getBudget('budget-1', 'idem-1', req);
+
+    expect(getBudgetService).toHaveBeenCalledTimes(1);
+    expect(getBudgetService).toHaveBeenCalledWith('budget-1', {
+      subjectId: 'dev-123',
+      role: 'owner',
+      correlationId: 'idem-1',
+    });
+    expect(result).toEqual(
+      expect.objectContaining({ id: 'budget-1', walletId: 'wallet-1' }),
+    );
+  });
+
+  it('rejects unauthorized input before calling the service', async () => {
+    const req = {} as unknown as Request;
+
+    await expect(
+      controller.getBudget('budget-1', undefined, req),
+    ).rejects.toThrow(UnauthorizedException);
+    try {
+      await controller.getBudget('budget-1', undefined, req);
+    } catch (err) {
+      const response = (err as UnauthorizedException).getResponse() as {
+        code: string;
+      };
+      expect(response.code).toBe(FeeSponsorshipErrorCode.UNATTRIBUTED_ACTOR);
+    }
+    expect(getBudgetService).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty id with the unattributed-actor guard intact', async () => {
+    const req = {
+      apiKeyContext: { developerId: '' },
+    } as unknown as Request;
+
+    await expect(controller.getBudget('', undefined, req)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(getBudgetService).not.toHaveBeenCalled();
+  });
+});
+
+describe('FeeSponsorshipController.closeBudget', () => {
+  let controller: FeeSponsorshipController;
+  let closeBudgetService: jest.Mock;
+
+  const budget = {
+    id: 'budget-1',
+    walletId: 'wallet-1',
+    sponsorId: 'dev-123',
+    limitAmount: '1000000',
+    remainingAmount: '1000000',
+    assetCode: null,
+    assetIssuer: null,
+    network: 'TESTNET',
+    status: 'CLOSED',
+    note: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    deletedAt: null,
+  };
+
+  beforeEach(() => {
+    closeBudgetService = jest.fn().mockResolvedValue(budget);
+    const service = {
+      closeBudget: closeBudgetService,
+    } as unknown as FeeSponsorshipService;
+    controller = new FeeSponsorshipController(service);
+  });
+
+  it('keeps the (id, body, req) signature and returns the mapped budget', async () => {
+    // Compile-time guard: the parameter list and return type must not widen.
+    const closeBudget: (
+      id: string,
+      body: { idempotencyKey?: string },
+      req: Request,
+    ) => Promise<FeeSponsorshipBudgetResponse> =
+      controller.closeBudget.bind(controller);
+    expect(closeBudget).toBeDefined();
+    expect(controller.closeBudget.length).toBe(3);
   });
 
   it('keeps the exact (body, req) signature and Promise<FeeSponsorshipBudgetResponse> return type', () => {
