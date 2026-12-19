@@ -1,91 +1,103 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import { describe, expect, it } from 'vitest';
 
-jest.mock('fs');
+import {
+  collectOperations,
+  sortKeys,
+  stableStringify,
+} from './check-openapi-drift';
 
-describe('check-openapi-drift', () => {
-  const committedSpecPath = path.resolve(
-    __dirname,
-    '..',
-    'openapi',
-    'openapi.json',
-  );
-
-  let exitSpy: jest.SpyInstance;
-  let errorSpy: jest.SpyInstance;
-  let logSpy: jest.SpyInstance;
-
-  beforeEach(() => {
-    jest.resetModules();
-    jest.clearAllMocks();
-
-    exitSpy = jest.spyOn(process, 'exit').mockImplementation(((
-      code?: number,
-    ) => {
-      throw new Error(`process.exit(${code})`);
-    }) as never);
-    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-  });
-
-  afterEach(() => {
-    exitSpy.mockRestore();
-    errorSpy.mockRestore();
-    logSpy.mockRestore();
-  });
-
-  it('pins the checkDrift signature', () => {
-    const { checkDrift } = require('./check-openapi-drift');
-    const _checkDrift: () => Promise<void> = checkDrift;
-    expect(typeof _checkDrift).toBe('function');
-  });
-
-  it('exits with 1 when the committed spec is missing', async () => {
-    (fs.existsSync as jest.Mock).mockReturnValue(false);
-
-    const { checkDrift } = require('./check-openapi-drift');
-
-    await expect(checkDrift()).rejects.toThrow('process.exit(1)');
-
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(errorSpy).toHaveBeenCalled();
-    const messages = errorSpy.mock.calls
-      .map((args) => args.join(' '))
-      .join('\n');
-    expect(messages).toContain(committedSpecPath);
-  });
-
-  it('exits with 0 when there is no drift', async () => {
-    const committedContent = JSON.stringify({ openapi: '3.0.0' }, null, 2);
-
-    (fs.existsSync as jest.Mock).mockReturnValue(true);
-    (fs.readFileSync as jest.Mock).mockReturnValue(committedContent);
-
-    const createDocument = jest.fn().mockReturnValue({
-      openapi: '3.0.0',
+describe('check-openapi-drift helpers', () => {
+  describe('stableStringify', () => {
+    it('keeps the (value: unknown) => string call shape', () => {
+      const fn: (value: unknown) => string = stableStringify;
+      expect(fn.length).toBe(1);
     });
-    const create = jest.fn().mockResolvedValue({});
 
-    jest.doMock('@nestjs/core', () => ({
-      NestFactory: { create },
-    }));
-    jest.doMock('@nestjs/swagger', () => ({
-      SwaggerModule: { createDocument },
-      DocumentBuilder: jest.fn().mockImplementation(() => ({
-        setTitle: jest.fn().mockReturnThis(),
-        setDescription: jest.fn().mockReturnThis(),
-        setVersion: jest.fn().mockReturnThis(),
-        addBearerAuth: jest.fn().mockReturnThis(),
-        build: jest.fn().mockReturnValue({}),
-      })),
-    }));
+    it('returns the JSON representation for empty and unauthorized inputs', () => {
+      expect(stableStringify({})).toBe('{}');
+      expect(stableStringify(undefined)).toBe(undefined as unknown as string);
+      expect(stableStringify(null)).toBe('null');
+      expect(stableStringify('')).toBe('""');
+      expect(stableStringify(401)).toBe('401');
+    });
 
-    const { checkDrift } = require('./check-openapi-drift');
+    it('orders nested object keys deterministically', () => {
+      expect(stableStringify({ b: 1, a: { d: 2, c: 3 } })).toBe(
+        '{"a":{"c":3,"d":2},"b":1}',
+      );
+      expect(stableStringify({ z: [{ b: 1, a: 2 }], a: 0 })).toBe(
+        '{"a":0,"z":[{"a":2,"b":1}]}',
+      );
+    });
+  });
 
-    await expect(checkDrift()).rejects.toThrow('process.exit(0)');
+  describe('sortKeys', () => {
+    it('keeps the (value: unknown) => unknown call shape', () => {
+      const fn: (value: unknown) => unknown = sortKeys;
+      expect(fn.length).toBe(1);
+    });
 
-    expect(exitSpy).toHaveBeenCalledWith(0);
-    expect(create).toHaveBeenCalled();
-    expect(createDocument).toHaveBeenCalled();
+    it('returns exact values for empty, primitive, null and array inputs', () => {
+      expect(sortKeys({})).toEqual({});
+      expect(sortKeys(null)).toBe(null);
+      expect(sortKeys(undefined)).toBe(undefined);
+      expect(sortKeys('text')).toBe('text');
+      expect(sortKeys(42)).toBe(42);
+      expect(sortKeys(true)).toBe(true);
+      expect(sortKeys([3, 1, 2])).toEqual([3, 1, 2]);
+    });
+
+    it('sorts nested object keys', () => {
+      expect(sortKeys({ b: 1, a: { d: 2, c: 3 } })).toEqual({
+        a: { c: 3, d: 2 },
+        b: 1,
+      });
+      expect(Object.keys(sortKeys({ b: 1, a: 2 }) as Record<string, unknown>)).toEqual([
+        'a',
+        'b',
+      ]);
+    });
+  });
+
+  describe('collectOperations', () => {
+    it('keeps the (doc: Record<string, unknown>) => Set<string> call shape', () => {
+      const fn: (doc: Record<string, unknown>) => Set<string> = collectOperations;
+      expect(fn.length).toBe(1);
+    });
+
+    it('returns an empty Set for empty or pathless documents', () => {
+      const empty = collectOperations({});
+      expect(empty).toBeInstanceOf(Set);
+      expect(empty.size).toBe(0);
+
+      const noPaths = collectOperations({ openapi: '3.0.0', info: {} });
+      expect(noPaths).toBeInstanceOf(Set);
+      expect(noPaths.size).toBe(0);
+    });
+
+    it('collects METHOD /path entries and skips x- extension keys', () => {
+      const doc = {
+        paths: {
+          '/items': {
+            get: {},
+            post: {},
+            'x-internal': {},
+          },
+          '/items/{id}': {
+            delete: {},
+            parameters: [],
+          },
+        },
+      };
+
+      const operations = collectOperations(doc);
+      expect(operations).toBeInstanceOf(Set);
+      expect([...operations].sort()).toEqual([
+        'DELETE /items/{id}',
+        'GET /items',
+        'POST /items',
+      ]);
+      expect([...operations].some((op) => op.includes('x-internal'))).toBe(false);
+    });
   });
 });
