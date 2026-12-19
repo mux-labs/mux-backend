@@ -1,5 +1,11 @@
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
-import { IdempotentUserService } from './idempotent-user.service';
+import {
+  ActorContext,
+  IdempotentUserErrorCode,
+  IdempotentUserService,
+  RequestContext,
+} from './idempotent-user.service';
 
 describe('IdempotentUserService.createUserWithRaceHandling', () => {
   const createdUser = { id: 'user-1', address: 'GABC' };
@@ -56,6 +62,85 @@ describe('IdempotentUserService.createUserWithRaceHandling', () => {
     await expect(
       service.createUserWithRaceHandling({ address: 'GABC' } as any),
     ).rejects.toBe(otherError);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('IdempotentUserService.findOrCreateUser signature', () => {
+  const actorContext: ActorContext = {
+    actorId: 'actor-1',
+    actorType: 'owner',
+    roles: ['owner'],
+  };
+  const requestContext: RequestContext = {
+    requestId: 'req-1',
+    actorId: 'actor-1',
+    actorType: 'owner',
+    idempotencyKey: 'idem-1',
+  };
+
+  let prisma: {
+    user: {
+      create: jest.Mock;
+      findUnique: jest.Mock;
+    };
+  };
+  let metricsService: { incrementCounter: jest.Mock };
+  let service: IdempotentUserService;
+
+  beforeEach(() => {
+    prisma = {
+      user: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+      },
+    };
+    metricsService = { incrementCounter: jest.fn() };
+    service = new IdempotentUserService(prisma as any, metricsService as any);
+  });
+
+  it('keeps the (authId, actorContext, idempotencyKey?, requestContext?) call shape', () => {
+    expect(service.findOrCreateUser.length).toBe(2);
+    expect(typeof service.findOrCreateUser).toBe('function');
+  });
+
+  it('rejects an empty authId with INVALID_INPUT', async () => {
+    await expect(
+      service.findOrCreateUser('', actorContext, 'idem-1', requestContext),
+    ).rejects.toMatchObject({
+      response: { errorCode: IdempotentUserErrorCode.INVALID_INPUT },
+    });
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing actor context with NOT_AUTHORIZED', async () => {
+    await expect(
+      service.findOrCreateUser(
+        'auth-1',
+        undefined as unknown as ActorContext,
+        'idem-1',
+        requestContext,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.findOrCreateUser(
+        'auth-1',
+        undefined as unknown as ActorContext,
+        'idem-1',
+        requestContext,
+      ),
+    ).rejects.toMatchObject({
+      response: { errorCode: IdempotentUserErrorCode.NOT_AUTHORIZED },
+    });
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing idempotency key with IDEMPOTENCY_KEY_REQUIRED', async () => {
+    await expect(
+      service.findOrCreateUser('auth-1', actorContext, undefined, requestContext),
+    ).rejects.toMatchObject({
+      response: { errorCode: IdempotentUserErrorCode.IDEMPOTENCY_KEY_REQUIRED },
+    });
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 });
