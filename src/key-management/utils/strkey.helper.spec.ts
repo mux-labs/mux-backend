@@ -294,6 +294,27 @@ describe('StrKeyHelper', () => {
         /STRKEY_INVALID_PREFIX/,
       );
     });
+
+    it('holds the (encoded: string) => Buffer signature', () => {
+      const decode: (encoded: string) => Buffer =
+        StrKeyHelper.prototype.decodePreAuthTx;
+
+      expect(typeof decode).toBe('function');
+      expect(decode.length).toBe(1);
+      expect(StrKeyHelper.prototype.decodePreAuthTx).toBe(decode);
+    });
+
+    it('throws STRKEY_INVALID_PREFIX for empty input', () => {
+      expect(() => helper.decodePreAuthTx('')).toThrow(
+        /STRKEY_INVALID_PREFIX/,
+      );
+    });
+
+    it('throws STRKEY_INVALID_PREFIX for unauthorized input', () => {
+      expect(() => helper.decodePreAuthTx('G'.repeat(56))).toThrow(
+        /STRKEY_INVALID_PREFIX/,
+      );
+    });
   });
 
   // -----------------------------------------------------------------------
