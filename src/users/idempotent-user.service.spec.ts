@@ -193,3 +193,40 @@ describe('IdempotentUserService.enforceAuthorization', () => {
     });
   });
 });
+
+describe('IdempotentUserService.redactAuthId', () => {
+  let service: IdempotentUserService;
+
+  beforeEach(() => {
+    service = new IdempotentUserService({} as any);
+  });
+
+  const redact = (authId: string): string =>
+    (service as unknown as { redactAuthId(authId: string): string }).redactAuthId(authId);
+
+  it('keeps the private redactAuthId(authId: string): string signature', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      IdempotentUserService.prototype,
+      'redactAuthId',
+    );
+
+    expect(descriptor).toBeDefined();
+    expect(typeof descriptor?.value).toBe('function');
+    expect(descriptor?.value.length).toBe(1);
+    expect(descriptor?.value.toString()).toMatch(
+      /^redactAuthId\s*\(\s*authId\s*\)\s*\{/,
+    );
+  });
+
+  it('returns "unknown" for empty input', () => {
+    expect(redact('')).toBe('unknown');
+  });
+
+  it('redacts short auth ids', () => {
+    expect(redact('abc')).toBe('ab***');
+  });
+
+  it('redacts long auth ids', () => {
+    expect(redact('abcdefghijkl')).toBe('abcd***ijkl');
+  });
+});
