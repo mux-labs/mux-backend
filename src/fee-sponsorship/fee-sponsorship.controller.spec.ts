@@ -4,6 +4,7 @@ import { FeeSponsorshipController } from './fee-sponsorship.controller';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import { FeeSponsorshipErrorCode } from './fee-sponsorship-error-codes';
 import type { SponsorshipActor } from './domain/fee-sponsorship-budget.model';
+import type { FeeSponsorshipBudgetResponse } from './dto/fee-sponsorship-budget-response.dto';
 
 describe('FeeSponsorshipController.extractActor', () => {
   let controller: FeeSponsorshipController;
@@ -119,5 +120,72 @@ describe('FeeSponsorshipController.extractActor', () => {
         'Request is not attributable to an authenticated developer',
       );
     }
+  });
+});
+
+describe('FeeSponsorshipController.toResponse', () => {
+  let controller: FeeSponsorshipController;
+
+  beforeEach(() => {
+    const service = {} as unknown as FeeSponsorshipService;
+    controller = new FeeSponsorshipController(service);
+  });
+
+  const toResponse = (budget: any): FeeSponsorshipBudgetResponse =>
+    (
+      controller as unknown as {
+        toResponse: (budget: any) => FeeSponsorshipBudgetResponse;
+      }
+    ).toResponse(budget);
+
+  it('holds the toResponse signature (budget: any) => FeeSponsorshipBudgetResponse', () => {
+    const fn = (
+      controller as unknown as {
+        toResponse: (budget: any) => FeeSponsorshipBudgetResponse;
+      }
+    ).toResponse;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+    expect(fn.constructor.name).toBe('Function');
+  });
+
+  it('maps a budget to the response DTO shape', () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const updatedAt = new Date('2026-01-02T00:00:00.000Z');
+    const budget = {
+      id: 'budget-1',
+      walletId: 'wallet-1',
+      sponsorId: 'sponsor-1',
+      limitAmount: '1000',
+      remainingAmount: '500',
+      assetCode: 'XLM',
+      assetIssuer: null,
+      network: 'testnet',
+      status: 'active',
+      note: 'note',
+      createdAt,
+      updatedAt,
+    };
+
+    expect(toResponse(budget)).toEqual({
+      id: 'budget-1',
+      walletId: 'wallet-1',
+      sponsorId: 'sponsor-1',
+      limitAmount: '1000',
+      remainingAmount: '500',
+      assetCode: 'XLM',
+      assetIssuer: null,
+      network: 'testnet',
+      status: 'active',
+      note: 'note',
+      createdAt,
+      updatedAt,
+    });
+  });
+
+  it('throws for empty or unauthorized input', () => {
+    expect(() => toResponse(undefined)).toThrow(TypeError);
+    expect(() => toResponse(null)).toThrow(TypeError);
   });
 });
