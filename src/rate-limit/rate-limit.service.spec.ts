@@ -1,8 +1,12 @@
 import {
   DEFAULT_DEVELOPER_QUOTA_RPM,
   DEFAULT_DEVELOPER_QUOTA_WINDOW_MS,
+  DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
   DeveloperQuotaConfig,
+  MAX_QUOTA_CLEANUP_INTERVAL_MS,
+  MIN_QUOTA_CLEANUP_INTERVAL_MS,
   fresh,
+  resolveCleanupIntervalMs,
   resolveDeveloperQuotaConfig,
 } from './rate-limit.service';
 
@@ -76,5 +80,48 @@ describe('resolveDeveloperQuotaConfig', () => {
       resolveDeveloperQuotaConfig({ DEVELOPER_QUOTAS_ENABLED: 'false' })
         .enabled,
     ).toBe(false);
+  });
+});
+
+describe('resolveCleanupIntervalMs', () => {
+  it('keeps the exported call shape: (raw: unknown) => number', () => {
+    // Compile-time guard: the signature must stay exactly
+    // `export function resolveCleanupIntervalMs(raw: unknown): number`.
+    const resolver: (raw: unknown) => number = resolveCleanupIntervalMs;
+    const resolved: number = resolver(DEFAULT_QUOTA_CLEANUP_INTERVAL_MS);
+
+    expect(typeof resolveCleanupIntervalMs).toBe('function');
+    expect(resolveCleanupIntervalMs.length).toBe(1);
+    expect(resolved).toBe(DEFAULT_QUOTA_CLEANUP_INTERVAL_MS);
+  });
+
+  it('falls back to the default for empty input', () => {
+    expect(resolveCleanupIntervalMs(undefined)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(null)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs('')).toBe(DEFAULT_QUOTA_CLEANUP_INTERVAL_MS);
+  });
+
+  it('falls back to the default for unauthorized input', () => {
+    expect(resolveCleanupIntervalMs('not-a-number')).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs({})).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(Number.NaN)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+  });
+
+  it('clamps out-of-bounds values instead of hot-looping or stalling', () => {
+    expect(resolveCleanupIntervalMs(0)).toBe(MIN_QUOTA_CLEANUP_INTERVAL_MS);
+    expect(resolveCleanupIntervalMs(-1)).toBe(MIN_QUOTA_CLEANUP_INTERVAL_MS);
+    expect(resolveCleanupIntervalMs(Number.MAX_SAFE_INTEGER)).toBe(
+      MAX_QUOTA_CLEANUP_INTERVAL_MS,
+    );
   });
 });
