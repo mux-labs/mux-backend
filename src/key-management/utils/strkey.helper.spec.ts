@@ -116,6 +116,27 @@ describe('StrKeyHelper', () => {
         /STRKEY_INVALID_LENGTH/,
       );
     });
+
+    it('keeps the (buffer: Buffer) => string signature', () => {
+      const encodePreAuthTx: (buffer: Buffer) => string =
+        helper.encodePreAuthTx.bind(helper);
+
+      expect(typeof encodePreAuthTx).toBe('function');
+      expect(encodePreAuthTx.length).toBe(1);
+      expect(encodePreAuthTx(Buffer.alloc(32))).toEqual(expect.any(String));
+    });
+
+    it('throws STRKEY_INVALID_LENGTH for an empty buffer', () => {
+      expect(() => helper.encodePreAuthTx(Buffer.alloc(0))).toThrow(
+        /STRKEY_INVALID_LENGTH/,
+      );
+    });
+
+    it('throws STRKEY_INVALID_INPUT_TYPE for unauthorized input', () => {
+      expect(() => helper.encodePreAuthTx('unauthorized' as any)).toThrow(
+        /STRKEY_INVALID_INPUT_TYPE/,
+      );
+    });
   });
 
   // -----------------------------------------------------------------------
