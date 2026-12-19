@@ -85,7 +85,8 @@
     "rootDir": ".",
     "roots": [
       "<rootDir>/src",
-      "<rootDir>/scripts"
+      "<rootDir>/scripts",
+      "<rootDir>/prisma"
     ],
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
@@ -94,6 +95,7 @@
     "collectCoverageFrom": [
       "src/**/*.(t|j)s",
       "scripts/**/*.(t|j)s",
+      "prisma/**/*.(t|j)s",
       "!**/*.spec.ts"
     ],
     "coverageDirectory": "coverage",

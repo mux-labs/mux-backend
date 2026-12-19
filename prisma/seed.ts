@@ -6,7 +6,7 @@ import { WalletNetwork, WalletStatus, TransactionStatus } from '../src/generated
 
 const prisma = new PrismaClient({} as any);
 
-async function main() {
+export async function main() {
   console.log('Seeding demo users and wallets...');
 
   const demoUsers = [
@@ -236,9 +236,11 @@ async function main() {
   console.log('Seed complete.');
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  })
-  .finally(() => prisma.$disconnect());
+if (require.main === module) {
+  main()
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    })
+    .finally(() => prisma.$disconnect());
+}
