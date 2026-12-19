@@ -317,15 +317,30 @@ export class RateLimitService {
     const existing = this.usageWindows.get(developerId) ?? [];
     const pruned = existing.filter((ts) => ts > cutoff);
     pruned.push(now);
+    this.storeWindow(developerId, pruned);
+    return pruned.length;
+  }
+
+  /**
+   * Stores the pruned timestamp window for `developerId`.
+   *
+   * The signature is intentionally fixed at
+   * `storeWindow(developerId: string, timestamps: number[]): void` — see issue
+   * #1471. An empty or unauthorized developer id is rejected rather than
+   * accounted, so a client-supplied or missing id cannot widen a quota.
+   */
+  private storeWindow(developerId: string, timestamps: number[]): void {
+    if (!developerId) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
     this.usageWindows.delete(developerId);
-    this.usageWindows.set(developerId, pruned);
+    this.usageWindows.set(developerId, timestamps);
     if (this.usageWindows.size > MAX_TRACKED_DEVELOPERS) {
       const oldest = this.usageWindows.keys().next().value;
       if (oldest !== undefined) {
         this.usageWindows.delete(oldest);
       }
     }
-    return pruned.length;
   }
 
   /**

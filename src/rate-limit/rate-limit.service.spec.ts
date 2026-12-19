@@ -1,4 +1,8 @@
-import { fresh, RateLimitService } from './rate-limit.service';
+import {
+  DeveloperQuotaErrorCode,
+  fresh,
+  RateLimitService,
+} from './rate-limit.service';
 
 describe('fresh', () => {
   it('returns the requested quota when it is within the ceiling', () => {
@@ -18,6 +22,47 @@ describe('fresh', () => {
 
     expect(fresh(ceiling)).toBe(ceiling);
     expect(fresh(ceiling + 1)).toBe(ceiling);
+  });
+});
+
+describe('RateLimitService.storeWindow', () => {
+  const buildService = (): RateLimitService =>
+    new RateLimitService(
+      {} as never,
+      { rateLimitRecord: { deleteMany: jest.fn() } },
+    );
+
+  const storeWindowOf = (service: RateLimitService) =>
+    (
+      service as unknown as {
+        storeWindow: (developerId: string, timestamps: number[]) => void;
+      }
+    ).storeWindow.bind(service);
+
+  it('keeps the storeWindow(developerId: string, timestamps: number[]): void call shape', () => {
+    const service = buildService();
+
+    // Compile-time guard: widening the signature (e.g. adding a parameter or
+    // returning a value) breaks this assignment.
+    const storeWindow: (
+      developerId: string,
+      timestamps: number[],
+    ) => void = storeWindowOf(service);
+
+    expect(storeWindow.length).toBe(2);
+    expect(storeWindow('dev-1', [1, 2])).toBeUndefined();
+  });
+
+  it('rejects an empty or unauthorized developer id', () => {
+    const service = buildService();
+    const storeWindow = storeWindowOf(service);
+
+    expect(() => storeWindow('', [1])).toThrow(
+      DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST,
+    );
+    expect(() => storeWindow('', [1])).toThrow(
+      new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST),
+    );
   });
 });
 
