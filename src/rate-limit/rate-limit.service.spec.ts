@@ -163,6 +163,35 @@ describe('RateLimitService.reset', () => {
 });
 
 describe('maxQuotaRpm', () => {
+  it('takes the environment as its only argument', () => {
+    expect(maxQuotaRpm.length).toBe(1);
+  });
+
+  it('falls back to the hard ceiling for an empty environment', () => {
+    expect(maxQuotaRpm({})).toBe(MAX_DEVELOPER_QUOTA_RPM);
+  });
+
+  it('clamps an unauthorized value to the hard ceiling', () => {
+    expect(
+      maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: String(MAX_DEVELOPER_QUOTA_RPM * 10) }),
+    ).toBe(MAX_DEVELOPER_QUOTA_RPM);
+  });
+
+  it('clamps a non-numeric value to the hard ceiling', () => {
+    expect(maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: 'not-a-number' })).toBe(
+      MAX_DEVELOPER_QUOTA_RPM,
+    );
+  });
+
+  it('honours a configured ceiling below the hard ceiling', () => {
+    expect(maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: '25' })).toBe(25);
+  });
+
+  it('never returns a ceiling below one', () => {
+    expect(maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: '0' })).toBe(1);
+    expect(maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: '-5' })).toBe(1);
+  });
+
   it('is the hard ceiling on per-developer quotas', () => {
     expect(maxQuotaRpm({})).toBe(MAX_DEVELOPER_QUOTA_RPM);
     expect(
