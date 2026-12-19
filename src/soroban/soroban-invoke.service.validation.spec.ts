@@ -256,3 +256,43 @@ describe('SorobanInvokeService.resolveFee', () => {
     },
   );
 });
+
+describe('SorobanInvokeService.resolveFee signature', () => {
+  let internals: ValidationInternals;
+
+  beforeEach(() => {
+    ({ internals } = buildService());
+  });
+
+  it('keeps the (requested: string | undefined, correlationId: string) shape', () => {
+    const resolveFee: (
+      requested: string | undefined,
+      correlationId: string,
+    ) => string = internals.resolveFee;
+
+    expect(resolveFee.length).toBe(2);
+    expect(typeof resolveFee).toBe('function');
+  });
+
+  it('returns the server floor for empty input', () => {
+    expect(internals.resolveFee(undefined, CORRELATION_ID)).toBe(
+      MIN_INVOKE_FEE_STROOPS,
+    );
+    expect(internals.resolveFee('', CORRELATION_ID)).toBe(
+      MIN_INVOKE_FEE_STROOPS,
+    );
+  });
+
+  it('refuses unauthorized input with INVALID_INPUT and the correlationId', () => {
+    const err = captureError(() =>
+      internals.resolveFee('not-a-fee', CORRELATION_ID),
+    );
+
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(err.getResponse()).toEqual({
+      code: InvokeErrorCode.INVALID_INPUT,
+      message: 'maxFee must be a decimal string of stroops',
+      correlationId: CORRELATION_ID,
+    });
+  });
+});
