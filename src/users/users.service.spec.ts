@@ -125,4 +125,47 @@ describe('UsersService', () => {
       expect(idempotentUserService.findUserByAuthId).not.toHaveBeenCalled();
     });
   });
+
+  describe('assertAuthId', () => {
+    const assertAuthId = (
+      service as unknown as {
+        assertAuthId: (authId: unknown) => asserts authId is string;
+      }
+    ).assertAuthId.bind(service);
+
+    it('keeps the private assertAuthId(authId: unknown): asserts authId is string signature', () => {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        UsersService.prototype,
+        'assertAuthId',
+      );
+
+      expect(descriptor).toBeDefined();
+      expect(typeof descriptor?.value).toBe('function');
+      expect(descriptor?.value.length).toBe(1);
+      expect(descriptor?.value.toString()).toContain(
+        'assertAuthId(authId: unknown): asserts authId is string',
+      );
+    });
+
+    it('accepts a non-empty string authId', () => {
+      expect(() => assertAuthId('auth-123')).not.toThrow();
+    });
+
+    it('throws BadRequestException for an empty authId', () => {
+      expect(() => assertAuthId('')).toThrow(BadRequestException);
+      expect(() => assertAuthId('')).toThrow('authId must be a non-empty string');
+    });
+
+    it('throws BadRequestException for a whitespace-only authId', () => {
+      expect(() => assertAuthId('   ')).toThrow(BadRequestException);
+      expect(() => assertAuthId('   ')).toThrow('authId must be a non-empty string');
+    });
+
+    it('throws BadRequestException for a non-string authId', () => {
+      expect(() => assertAuthId(undefined)).toThrow(BadRequestException);
+      expect(() => assertAuthId(undefined)).toThrow(
+        'authId must be a non-empty string',
+      );
+    });
+  });
 });
