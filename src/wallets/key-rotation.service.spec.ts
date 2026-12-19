@@ -438,3 +438,86 @@ describe('KeyRotationService.getKeyMetadata', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('KeyRotationService.assertReadAuthorized (private guard contract)', () => {
+  type AssertReadAuthorized = (
+    wallet: WalletKeyRecord,
+    actor: KeyRotationActor,
+  ) => void;
+
+  function assertReadAuthorizedOf(service: KeyRotationService) {
+    return (
+      service as unknown as { assertReadAuthorized: AssertReadAuthorized }
+    ).assertReadAuthorized.bind(service);
+  }
+
+  it('keeps the (wallet: WalletKeyRecord, actor: KeyRotationActor) => void signature', () => {
+    const assertReadAuthorized = assertReadAuthorizedOf(buildService().service);
+
+    expect(assertReadAuthorized).toBeInstanceOf(Function);
+    expect(assertReadAuthorized.length).toBe(2);
+    expect(assertReadAuthorized.name).toBe('bound assertReadAuthorized');
+  });
+
+  it('returns void for an authorized owner', () => {
+    const { service, metrics } = buildService();
+
+    const result = assertReadAuthorizedOf(service)(walletRecord(), OWNER);
+
+    expect(result).toBeUndefined();
+    expect(metrics.incrementCounter).not.toHaveBeenCalled();
+  });
+
+  it('returns void for a non-owner principal', () => {
+    const { service, metrics } = buildService();
+    const delegate: KeyRotationActor = {
+      subjectId: 'delegate-1',
+      role: 'delegate',
+      correlationId: 'c',
+    };
+
+    const result = assertReadAuthorizedOf(service)(walletRecord(), delegate);
+
+    expect(result).toBeUndefined();
+    expect(metrics.incrementCounter).not.toHaveBeenCalled();
+  });
+
+  it('throws ForbiddenException NOT_AUTHORIZED for an unauthorized owner claim', () => {
+    const { service, metrics } = buildService();
+    const intruder: KeyRotationActor = {
+      subjectId: 'intruder-1',
+      role: 'owner',
+      correlationId: 'corr-intruder',
+    };
+
+    let thrown: unknown;
+    try {
+      assertReadAuthorizedOf(service)(walletRecord(), intruder);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(ForbiddenException);
+    expect((thrown as ForbiddenException).getResponse()).toEqual({
+      code: KeyRotationErrorCode.NOT_AUTHORIZED,
+      message: 'You are not allowed to read this wallet key metadata',
+      correlationId: 'corr-intruder',
+    });
+    expect(metrics.incrementCounter).toHaveBeenCalledWith(
+      'key_metadata_authz_denied',
+    );
+  });
+
+  it('throws for an empty actor subject claiming ownership', () => {
+    const { service } = buildService();
+    const emptyActor: KeyRotationActor = {
+      subjectId: '',
+      role: 'owner',
+      correlationId: '',
+    };
+
+    expect(() =>
+      assertReadAuthorizedOf(service)(walletRecord(), emptyActor),
+    ).toThrow(ForbiddenException);
+  });
+});
