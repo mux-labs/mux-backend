@@ -66,6 +66,18 @@ describe('isRetryableHorizonStatus (#1347)', () => {
     expect(isRetryableHorizonStatus(Number.NEGATIVE_INFINITY)).toBe(false);
   });
 
+  it('retries only 408, 429 and 5xx among all HTTP statuses', () => {
+    const retryable: number[] = [];
+    for (let status = 100; status <= 599; status += 1) {
+      if (isRetryableHorizonStatus(status)) retryable.push(status);
+    }
+    expect(retryable).toEqual([
+      408,
+      429,
+      ...Array.from({ length: 100 }, (_, i) => 500 + i),
+    ]);
+  });
+
   it('agrees with the documented rule across 0..999', () => {
     const mismatches: number[] = [];
     for (let status = 0; status <= 999; status += 1) {
