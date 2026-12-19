@@ -1,7 +1,10 @@
 import {
+  DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
   fresh,
   MAX_DEVELOPER_QUOTA_RPM,
+  MAX_QUOTA_CLEANUP_INTERVAL_MS,
   maxQuotaRpm,
+  MIN_QUOTA_CLEANUP_INTERVAL_MS,
   resolveCleanupIntervalMs,
   resolveDeveloperQuotaConfig,
 } from './rate-limit.service';
@@ -84,6 +87,56 @@ describe('toInt', () => {
 
     expect(config.limitRpm).toBe(600);
     expect(config.windowMs).toBe(60_000);
+  });
+});
+
+describe('resolveCleanupIntervalMs', () => {
+  it('clamps out-of-bounds integers to the documented bounds', () => {
+    expect(resolveCleanupIntervalMs(0)).toBe(MIN_QUOTA_CLEANUP_INTERVAL_MS);
+    expect(resolveCleanupIntervalMs(-1)).toBe(MIN_QUOTA_CLEANUP_INTERVAL_MS);
+    expect(resolveCleanupIntervalMs(MIN_QUOTA_CLEANUP_INTERVAL_MS - 1)).toBe(
+      MIN_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(MAX_QUOTA_CLEANUP_INTERVAL_MS + 1)).toBe(
+      MAX_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(Number.MAX_SAFE_INTEGER)).toBe(
+      MAX_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+  });
+
+  it('keeps in-bounds integers, including the bounds themselves', () => {
+    expect(resolveCleanupIntervalMs(MIN_QUOTA_CLEANUP_INTERVAL_MS)).toBe(
+      MIN_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(MAX_QUOTA_CLEANUP_INTERVAL_MS)).toBe(
+      MAX_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(120_000)).toBe(120_000);
+    expect(resolveCleanupIntervalMs('120000')).toBe(120_000);
+  });
+
+  it('falls back to the default for missing, empty, or non-integer values', () => {
+    expect(resolveCleanupIntervalMs(undefined)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(null)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs('')).toBe(DEFAULT_QUOTA_CLEANUP_INTERVAL_MS);
+    expect(resolveCleanupIntervalMs('abc')).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs('1.5')).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(1.5)).toBe(DEFAULT_QUOTA_CLEANUP_INTERVAL_MS);
+    expect(resolveCleanupIntervalMs(Number.NaN)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
+    expect(resolveCleanupIntervalMs(Number.POSITIVE_INFINITY)).toBe(
+      DEFAULT_QUOTA_CLEANUP_INTERVAL_MS,
+    );
   });
 });
 
