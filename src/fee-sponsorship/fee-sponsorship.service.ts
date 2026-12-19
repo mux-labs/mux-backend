@@ -147,27 +147,28 @@ export class FeeSponsorshipService {
       });
     }
 
-    const budget = await this.withPrismaErrors('create', correlationId, () =>
-      this.prisma.feeSponsorshipBudget.create({
-        data: {
-          walletId: dto.walletId,
-          sponsorId: dto.sponsorId,
-          limitAmount: dto.limitAmount,
-          remainingAmount: dto.limitAmount,
-          assetCode: dto.assetCode ?? null,
-          assetIssuer: dto.assetIssuer ?? null,
-          network,
-          status: FeeSponsorshipBudgetStatus.ACTIVE,
-          note: dto.note ?? null,
-          idempotencyKey: dto.idempotencyKey ?? null,
-        },
-      }),
-    );
+    try {
+      const budget = await this.withPrismaErrors('create', correlationId, () =>
+        this.prisma.feeSponsorshipBudget.create({
+          data: {
+            walletId: dto.walletId,
+            sponsorId: dto.sponsorId,
+            limitAmount: dto.limitAmount,
+            remainingAmount: dto.limitAmount,
+            assetCode: dto.assetCode ?? null,
+            assetIssuer: dto.assetIssuer ?? null,
+            network,
+            status: FeeSponsorshipBudgetStatus.ACTIVE,
+            note: dto.note ?? null,
+            idempotencyKey: dto.idempotencyKey ?? null,
+          },
+        }),
+      );
 
-    this.metrics.incrementCounter('fee_sponsorship.budget_created', 1);
-    this.logger.log(
-      `fee.sponsorship.create budget=${budget.id} wallet=${dto.walletId} sponsor=${this.redactSponsorId(dto.sponsorId)} network=${network} correlationId=${correlationId}`,
-    );
+      this.metrics.incrementCounter('fee_sponsorship.budget_created', 1);
+      this.logger.log(
+        `fee.sponsorship.create budget=${budget.id} wallet=${dto.walletId} sponsor=${this.redactSponsorId(dto.sponsorId)} network=${network} correlationId=${correlationId}`,
+      );
 
       return this.toDomainModel(budget);
     } catch (err) {
@@ -402,41 +403,6 @@ export class FeeSponsorshipService {
         message: 'budget store is unreachable',
         correlationId,
       });
-    }
-        where: {
-          walletId,
-          ...(network ? { network } : {}),
-          deletedAt: null,
-          ...(pivot && {
-            OR: [
-              { createdAt: { lt: pivot.createdAt } },
-              { createdAt: pivot.createdAt, id: { lt: pivot.id } },
-            ],
-          }),
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: pageSize + 1,
-      });
-
-      const hasMore = budgets.length > pageSize;
-      const items = budgets
-        .slice(0, pageSize)
-        .map((b) => this.toDomainModel(b));
-      const nextCursor = hasMore ? items[items.length - 1].id : null;
-
-      return { items, nextCursor };
-    } catch (err) {
-      if (this.isDependencyError(err)) {
-        this.logger.error(
-          `fee.sponsorship.list dependency failure wallet=${walletId} correlationId=${correlationId}`,
-        );
-        throw new ServiceUnavailableException({
-          code: FeeSponsorshipErrorCode.DEPENDENCY_UNAVAILABLE,
-          message: 'Fee sponsorship store unavailable; read rejected',
-          correlationId,
-        });
-      }
-      throw err;
     }
   }
 
@@ -720,11 +686,16 @@ export class FeeSponsorshipService {
    * The only unique key on this model besides the uuid primary key is the
    * partial index on ACTIVE (walletId, network) rows.
    */
-  private isActiveBudgetUniqueViolation(err: unknown): boolean {
+  private isUniqueConstraintError(err: unknown): boolean {
     return (
       err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
     );
   }
+
+  private isActiveBudgetUniqueViolation(err: unknown): boolean {
+    return (
+      err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+    );
   }
 
   /**
