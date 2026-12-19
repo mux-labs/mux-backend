@@ -724,6 +724,9 @@ export class FeeSponsorshipService {
    * Detect dependency/connectivity failures so writes can fail closed.
    */
   private isDependencyError(err: unknown): boolean {
+    if (err === null || err === undefined) {
+      return false;
+    }
     if (err instanceof Prisma.PrismaClientInitializationError) {
       return true;
     }
