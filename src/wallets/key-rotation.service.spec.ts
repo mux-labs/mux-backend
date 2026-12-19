@@ -108,6 +108,23 @@ function findReplayOf(
   return findReplay.call(service, walletId, targetKeyVersion, idempotencyKey);
 }
 
+/**
+ * The exact shape `replayKey` is pinned to: two required strings in, one
+ * string out, synchronous. Widening or reordering it is a signature change.
+ */
+type ReplayKeySignature = (walletId: string, idempotencyKey: string) => string;
+
+function replayKeyOf(
+  service: KeyRotationService,
+  walletId: string,
+  idempotencyKey: string,
+): string {
+  const replayKey = (
+    service as unknown as { replayKey: ReplayKeySignature }
+  ).replayKey;
+  return replayKey.call(service, walletId, idempotencyKey);
+}
+
 function setRotationEnabled(enabled: boolean): void {
   if (enabled) {
     process.env[KEY_ROTATION_ENABLED_ENV] = 'true';
@@ -334,6 +351,46 @@ describe('KeyRotationService.findReplay (pinned signature and guard)', () => {
     log.set('wallet-1:idem-live', live);
 
     expect(findReplayOf(service, 'wallet-1', 2, 'idem-live')).toEqual(live);
+  });
+});
+
+describe('KeyRotationService.replayKey (pinned signature and guard)', () => {
+  it('keeps the (walletId, idempotencyKey) signature', () => {
+    const replayKey = (
+      KeyRotationService.prototype as unknown as {
+        replayKey: ReplayKeySignature;
+      }
+    ).replayKey;
+
+    expect(typeof replayKey).toBe('function');
+    // Two declared parameters, both required: no optional or extra arguments.
+    expect(replayKey).toHaveLength(2);
+  });
+
+  it('namespaces the idempotency key by wallet id', () => {
+    const { service } = buildService();
+
+    expect(replayKeyOf(service, 'wallet-1', 'idem-a')).toBe('wallet-1:idem-a');
+    expect(replayKeyOf(service, 'wallet-2', 'idem-a')).toBe('wallet-2:idem-a');
+  });
+
+  it('rejects an empty wallet id or idempotency key', () => {
+    const { service } = buildService();
+
+    expect(() => replayKeyOf(service, '', 'idem-a')).toThrow(
+      BadRequestException,
+    );
+    expect(() => replayKeyOf(service, 'wallet-1', '')).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('rejects an unauthorized wallet id', () => {
+    const { service } = buildService();
+
+    expect(() => replayKeyOf(service, 'wallet-2', 'idem-a')).toThrow(
+      ForbiddenException,
+    );
   });
 });
 
