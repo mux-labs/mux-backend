@@ -3,8 +3,10 @@ import { FeeSponsorshipService } from '../src/fee-sponsorship/fee-sponsorship.se
 import { PrismaService } from '../src/prisma/prisma.service';
 import { MetricsService } from '../src/common/metrics/metrics.service';
 import {
+  FeeSponsorshipBudget,
   FeeSponsorshipBudgetStatus,
   FeeSponsorshipNetwork,
+  SponsorshipActor,
 } from '../src/fee-sponsorship/domain/fee-sponsorship-budget.model';
 import {
   CreateFeeSponsorshipBudgetDto,
@@ -199,6 +201,43 @@ describe('FeeSponsorshipService', () => {
       (mockPrisma.feeSponsorshipBudget!.findUnique as jest.Mock).mockResolvedValue(null);
 
       await expect(service.getBudget('nonexistent', mockActor)).rejects.toThrow(NotFoundException);
+    });
+
+    it('should keep the (budgetId: string, actor: SponsorshipActor) call shape', () => {
+      const getBudget: (
+        budgetId: string,
+        actor: SponsorshipActor,
+      ) => Promise<FeeSponsorshipBudget> = service.getBudget.bind(service);
+
+      expect(getBudget.length).toBe(2);
+    });
+
+    it('should throw NotFoundException with BUDGET_NOT_FOUND for an empty budgetId', async () => {
+      (mockPrisma.feeSponsorshipBudget!.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.getBudget('', mockActor)).rejects.toMatchObject({
+        response: {
+          code: FeeSponsorshipErrorCode.BUDGET_NOT_FOUND,
+        },
+      });
+    });
+
+    it('should throw ForbiddenException with NOT_AUTHORIZED for an unauthorized actor', async () => {
+      (mockPrisma.feeSponsorshipBudget!.findUnique as jest.Mock).mockResolvedValue(mockBudgetRecord);
+
+      const unauthorizedActor: SponsorshipActor = {
+        subjectId: 'attacker-1',
+        role: 'owner',
+        correlationId: 'corr-unauth',
+      };
+
+      await expect(
+        service.getBudget('budget-1', unauthorizedActor),
+      ).rejects.toMatchObject({
+        response: {
+          code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
+        },
+      });
     });
   });
 
