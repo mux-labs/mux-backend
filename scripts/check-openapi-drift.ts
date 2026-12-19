@@ -58,11 +58,11 @@ const { AppModule } = require('../src/app.module');
  * Without this, key insertion order (which can vary) would produce spurious
  * drift even when the API surface is unchanged.
  */
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   return JSON.stringify(sortKeys(value), null, 2);
 }
 
-function sortKeys(value: unknown): unknown {
+export function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sortKeys);
   }
@@ -81,7 +81,7 @@ function sortKeys(value: unknown): unknown {
  * Collect the set of "METHOD /path" operation identifiers present in a spec
  * document so drift can be reported at operation granularity, not just path.
  */
-function collectOperations(doc: Record<string, unknown>): Set<string> {
+export function collectOperations(doc: Record<string, unknown>): Set<string> {
   const ops = new Set<string>();
   const paths = (doc as any).paths ?? {};
   for (const path of Object.keys(paths)) {
@@ -170,7 +170,9 @@ async function checkDrift() {
   process.exit(1);
 }
 
-checkDrift().catch((err) => {
-  console.error('[openapi:check-drift] Unexpected error:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  checkDrift().catch((err) => {
+    console.error('[openapi:check-drift] Unexpected error:', err);
+    process.exit(1);
+  });
+}
