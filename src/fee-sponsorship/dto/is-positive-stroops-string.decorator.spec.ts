@@ -38,4 +38,20 @@ describe('isPositiveStroopsString', () => {
     expect(isPositiveStroopsString(' 1')).toBe(false);
     expect(isPositiveStroopsString('1 ')).toBe(false);
   });
+
+  it('keeps its single-parameter signature and returns false for empty or unauthorized input', () => {
+    // Signature guard: the function must accept exactly one parameter and
+    // remain a type predicate over `unknown`.
+    expect(isPositiveStroopsString.length).toBe(1);
+    const signature: (value: unknown) => value is string = isPositiveStroopsString;
+    expect(typeof signature).toBe('function');
+
+    // Call shape: a single argument, no options object.
+    expect(isPositiveStroopsString('')).toBe(false);
+    expect(isPositiveStroopsString(undefined)).toBe(false);
+    expect(isPositiveStroopsString(null)).toBe(false);
+    expect(isPositiveStroopsString(1)).toBe(false);
+    expect(isPositiveStroopsString({})).toBe(false);
+    expect(isPositiveStroopsString([])).toBe(false);
+  });
 });

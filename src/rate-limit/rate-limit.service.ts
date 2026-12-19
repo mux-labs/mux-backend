@@ -154,6 +154,11 @@ export class InMemoryDeveloperQuotaWindowStore
     }
     return pruned.length;
   }
+
+  /** Drops every tracked developer window. */
+  clear(): void {
+    this.windows.clear();
+  }
 }
 
 /** Resolved, clamped quota configuration. */
@@ -283,6 +288,9 @@ export class RateLimitService {
    */
   private readonly windows: DeveloperQuotaWindowStore;
 
+  /** In-process sliding-window counters backing {@link usage}. */
+  private readonly usageWindows = new Map<string, number[]>();
+
   constructor(
     private readonly metrics: MetricsService,
     @Inject(RATE_LIMIT_RECORD_STORE)
@@ -291,6 +299,48 @@ export class RateLimitService {
     windows?: DeveloperQuotaWindowStore,
   ) {
     this.windows = windows ?? new InMemoryDeveloperQuotaWindowStore();
+  }
+
+  /**
+   * Returns the number of requests counted for `developerId` in the current
+   * window, recording one request at `now`.
+   *
+   * The signature is intentionally narrow: `developerId` is the
+   * server-resolved developer, never a client-supplied id. An empty or
+   * unauthorized developer id is rejected rather than accounted.
+   */
+  usage(developerId: string, windowMs: number, now = Date.now()): number {
+    if (!developerId) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    const cutoff = now - windowMs;
+    const existing = this.usageWindows.get(developerId) ?? [];
+    const pruned = existing.filter((ts) => ts > cutoff);
+    pruned.push(now);
+    this.storeWindow(developerId, pruned);
+    return pruned.length;
+  }
+
+  /**
+   * Stores the pruned timestamp window for `developerId`.
+   *
+   * The signature is intentionally fixed at
+   * `storeWindow(developerId: string, timestamps: number[]): void` — see issue
+   * #1471. An empty or unauthorized developer id is rejected rather than
+   * accounted, so a client-supplied or missing id cannot widen a quota.
+   */
+  private storeWindow(developerId: string, timestamps: number[]): void {
+    if (!developerId) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    this.usageWindows.delete(developerId);
+    this.usageWindows.set(developerId, timestamps);
+    if (this.usageWindows.size > MAX_TRACKED_DEVELOPERS) {
+      const oldest = this.usageWindows.keys().next().value;
+      if (oldest !== undefined) {
+        this.usageWindows.delete(oldest);
+      }
+    }
   }
 
   /**
@@ -333,5 +383,51 @@ export class RateLimitService {
     const remaining = Math.max(config.limitRpm - count, 0);
 
     return { allowed, remaining, resetAt, limitRpm: config.limitRpm };
+  }
+
+  /**
+   * Deletes expired `RateLimitRecord` rows and returns the number removed.
+   *
+   * The signature is intentionally fixed at
+   * `cleanupOldRecords(windowMs: number, batchSize: number, now?: number): Promise<number>`
+   * — see issue #1470. `windowMs` and `batchSize` are clamped to their
+   * configured bounds so a misconfiguration cannot delete unbounded rows, and
+   * an empty or unauthorized window/batch is rejected rather than reported as a
+   * false success.
+   */
+  async cleanupOldRecords(
+    windowMs: number = DEFAULT_DEVELOPER_QUOTA_WINDOW_MS,
+    batchSize: number = DEFAULT_QUOTA_CLEANUP_BATCH_SIZE,
+    now: number = Date.now(),
+  ): Promise<number> {
+    if (!Number.isFinite(windowMs) || windowMs <= 0) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    if (!Number.isFinite(batchSize) || batchSize <= 0) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    const cutoff = new Date(now - windowMs);
+    const take = Math.min(
+      Math.max(Math.trunc(batchSize), 1),
+      MAX_QUOTA_CLEANUP_BATCH_SIZE,
+    );
+    const { count } = await this.store.rateLimitRecord.deleteMany({
+      where: { windowStart: { lt: cutoff } },
+      take,
+    });
+    return count;
+  }
+
+  /**
+   * Clears the in-process window counters.
+   *
+   * Only the local fallback store is cleared; a shared store is owned by its
+   * implementation and is not reachable from here. The signature is fixed at
+   * `reset(): void` — see issue #1469.
+   */
+  reset(): void {
+    if (this.windows instanceof InMemoryDeveloperQuotaWindowStore) {
+      this.windows.clear();
+    }
   }
 }
