@@ -35,4 +35,41 @@ describe('AuthMetricsService', () => {
       'auth_attempt provider=clerk success=true',
     );
   });
+
+  describe('recordAttempt', () => {
+    it('keeps the (boolean | string, string | number) signature', () => {
+      expect(service.recordAttempt).toHaveLength(2);
+      expect(typeof service.recordAttempt).toBe('function');
+    });
+
+    it('logs the outcome branch for a string outcome and numeric latency', () => {
+      service.recordAttempt('success', 42);
+
+      expect(debugSpy).toHaveBeenCalledWith(
+        'auth_attempt outcome=success latency=42ms',
+      );
+    });
+
+    it('logs the provider branch for a boolean success and string provider', () => {
+      service.recordAttempt(true, 'clerk');
+
+      expect(debugSpy).toHaveBeenCalledWith(
+        'auth_attempt provider=clerk success=true',
+      );
+    });
+
+    it('returns undefined for empty input', () => {
+      expect(service.recordAttempt('', 0)).toBeUndefined();
+      expect(debugSpy).toHaveBeenCalledWith(
+        'auth_attempt outcome= latency=0ms',
+      );
+    });
+
+    it('returns undefined for unauthorized input', () => {
+      expect(service.recordAttempt(false, 'unauthorized')).toBeUndefined();
+      expect(debugSpy).toHaveBeenCalledWith(
+        'auth_attempt provider=unauthorized success=false',
+      );
+    });
+  });
 });
