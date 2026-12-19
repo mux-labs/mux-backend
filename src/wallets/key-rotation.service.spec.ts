@@ -103,6 +103,19 @@ function findReplayOf(
   ).findReplay(walletId, targetKeyVersion, idempotencyKey);
 }
 
+function assertRotationAuthorizedOf(
+  service: KeyRotationService,
+): (wallet: WalletKeyRecord, actor: KeyRotationActor) => void {
+  return (
+    service as unknown as {
+      assertRotationAuthorized(
+        wallet: WalletKeyRecord,
+        actor: KeyRotationActor,
+      ): void;
+    }
+  ).assertRotationAuthorized.bind(service);
+}
+
 function setRotationEnabled(enabled: boolean): void {
   if (enabled) {
     process.env[KEY_ROTATION_ENABLED_ENV] = 'true';
@@ -344,6 +357,85 @@ describe('KeyRotationService optional envelope provider (@Optional())', () => {
     expect(store.wallet.update).not.toHaveBeenCalled();
     expect(metrics.incrementCounter).toHaveBeenCalledWith(
       'key_rotation_envelope_provider_unbound',
+    );
+  });
+});
+
+describe('KeyRotationService.assertRotationAuthorized (signature + guard)', () => {
+  it('keeps the (wallet: WalletKeyRecord, actor: KeyRotationActor) => void signature', () => {
+    const { service } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(typeof guard).toBe('function');
+    expect(guard.length).toBe(2);
+    expect(guard(walletRecord(), OWNER)).toBeUndefined();
+  });
+
+  it('returns void for an authorized owner and for a guardian', () => {
+    const { service } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(
+      guard(walletRecord(), {
+        subjectId: 'owner-1',
+        role: 'owner',
+        correlationId: 'corr-1',
+      }),
+    ).toBeUndefined();
+    expect(
+      guard(walletRecord(), {
+        subjectId: 'guardian-1',
+        role: 'guardian',
+        correlationId: 'corr-2',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('refuses an empty actor with a ForbiddenException', () => {
+    const { service } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(() =>
+      guard(walletRecord(), {} as unknown as KeyRotationActor),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('refuses an unauthorized owner and a delegate with the guard error code', () => {
+    const { service, metrics } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(() =>
+      guard(walletRecord(), {
+        subjectId: 'intruder-1',
+        role: 'owner',
+        correlationId: 'corr-3',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: KeyRotationErrorCode.NOT_AUTHORIZED,
+          correlationId: 'corr-3',
+        }),
+      }),
+    );
+
+    expect(() =>
+      guard(walletRecord(), {
+        subjectId: 'delegate-1',
+        role: 'delegate',
+        correlationId: 'corr-4',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: KeyRotationErrorCode.INSUFFICIENT_ROLE,
+          correlationId: 'corr-4',
+        }),
+      }),
+    );
+
+    expect(metrics.incrementCounter).toHaveBeenCalledWith(
+      'key_rotation_authz_denied',
     );
   });
 });
