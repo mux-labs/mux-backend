@@ -210,7 +210,7 @@ const parseBoolean = (
  * `MAX_DEVELOPER_QUOTA_RPM`, so the ceiling cannot be raised by configuration
  * alone.
  */
-function maxQuotaRpm(env: NodeJS.ProcessEnv): number {
+export function maxQuotaRpm(env: NodeJS.ProcessEnv): number {
   return Math.min(
     Math.max(toInt(env.DEVELOPER_QUOTA_MAX_RPM, MAX_DEVELOPER_QUOTA_RPM), 1),
     MAX_DEVELOPER_QUOTA_RPM,
