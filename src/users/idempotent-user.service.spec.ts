@@ -144,3 +144,57 @@ describe('IdempotentUserService.findOrCreateUser signature', () => {
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe('IdempotentUserService.findUserByAuthId', () => {
+  const userRow = {
+    id: 'user-1',
+    authId: 'auth-1',
+    email: null,
+    displayName: null,
+    status: 'ACTIVE',
+    authProvider: 'UNKNOWN',
+    defaultNetwork: 'TESTNET',
+    createdAt: null,
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  };
+
+  let prisma: { user: { findUnique: jest.Mock } };
+  let service: IdempotentUserService;
+
+  beforeEach(() => {
+    prisma = { user: { findUnique: jest.fn() } };
+    service = new IdempotentUserService(prisma as any, {} as any);
+  });
+
+  it('keeps the (authId: string) signature and returns the mapped user record', async () => {
+    prisma.user.findUnique.mockResolvedValue(userRow);
+
+    const result = await service.findUserByAuthId('auth-1');
+
+    expect(service.findUserByAuthId.length).toBe(1);
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { authId: 'auth-1' },
+    });
+    expect(result).toEqual(userRow);
+  });
+
+  it('returns null when no user matches the authId', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(service.findUserByAuthId('missing-auth')).resolves.toBeNull();
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { authId: 'missing-auth' },
+    });
+  });
+
+  it('fails closed with DEPENDENCY_UNAVAILABLE when the lookup throws', async () => {
+    prisma.user.findUnique.mockRejectedValue(new Error('connection lost'));
+
+    await expect(service.findUserByAuthId('auth-1')).rejects.toMatchObject({
+      response: {
+        errorCode: 'DEPENDENCY_UNAVAILABLE',
+        message: 'User lookup temporarily unavailable',
+      },
+    });
+  });
+});
