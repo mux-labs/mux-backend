@@ -58,4 +58,66 @@ describe('IdempotentUserService.createUserWithRaceHandling', () => {
     ).rejects.toBe(otherError);
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
+
+  describe('signature and guard contract', () => {
+    const actorContext = {
+      actorId: 'actor-1',
+      actorType: 'owner' as const,
+      roles: ['user'],
+    };
+    const logMeta = { requestId: 'req-1' };
+
+    it('keeps the private createUserWithRaceHandling signature', () => {
+      // Fails if the signature is widened or reordered.
+      expect(service['createUserWithRaceHandling'].length).toBe(4);
+      expect(typeof service['createUserWithRaceHandling']).toBe('function');
+    });
+
+    it('accepts the (authId, actorContext, idempotencyKey, logMeta) call shape', async () => {
+      prisma.user.create.mockResolvedValue(createdUser);
+
+      const result = await service['createUserWithRaceHandling'](
+        'auth-1',
+        actorContext,
+        'idem-1',
+        logMeta,
+      );
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          authId: 'auth-1',
+          createdBy: 'actor-1',
+          createdByType: 'owner',
+        }),
+      });
+      expect(result).toMatchObject({
+        created: true,
+        authId: 'auth-1',
+        userId: 'user-1',
+      });
+    });
+
+    it('rejects empty authId with INVALID_INPUT before touching the database', async () => {
+      await expect(
+        service['createUserWithRaceHandling']('', actorContext, 'idem-1', logMeta),
+      ).rejects.toMatchObject({
+        response: { errorCode: 'INVALID_INPUT' },
+      });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing actor context with NOT_AUTHORIZED before touching the database', async () => {
+      await expect(
+        service['createUserWithRaceHandling'](
+          'auth-1',
+          undefined as any,
+          'idem-1',
+          logMeta,
+        ),
+      ).rejects.toMatchObject({
+        response: { errorCode: 'NOT_AUTHORIZED' },
+      });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+  });
 });
