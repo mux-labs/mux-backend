@@ -94,7 +94,7 @@ function collectOperations(doc: Record<string, unknown>): Set<string> {
   return ops;
 }
 
-async function checkDrift() {
+export async function checkDrift() {
   const committedPath = resolve(__dirname, '../openapi.json');
 
   if (!existsSync(committedPath)) {
@@ -170,7 +170,9 @@ async function checkDrift() {
   process.exit(1);
 }
 
-checkDrift().catch((err) => {
-  console.error('[openapi:check-drift] Unexpected error:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  checkDrift().catch((err) => {
+    console.error('[openapi:check-drift] Unexpected error:', err);
+    process.exit(1);
+  });
+}
