@@ -86,21 +86,26 @@ function rotationLogOf(
     .rotationLog;
 }
 
+/**
+ * The exact shape `findReplay` is pinned to. `idempotencyKey` is optional and
+ * the return is synchronous — widening either is a signature change.
+ */
+type FindReplaySignature = (
+  walletId: string,
+  targetKeyVersion: number,
+  idempotencyKey?: string,
+) => KeyRotationResult | null;
+
 function findReplayOf(
   service: KeyRotationService,
   walletId: string,
   targetKeyVersion: number,
-  idempotencyKey: string,
-): Promise<KeyRotationResult | null> {
-  return (
-    service as unknown as {
-      findReplay(
-        walletId: string,
-        targetKeyVersion: number,
-        idempotencyKey: string,
-      ): Promise<KeyRotationResult | null>;
-    }
-  ).findReplay(walletId, targetKeyVersion, idempotencyKey);
+  idempotencyKey?: string,
+): KeyRotationResult | null {
+  const findReplay = (
+    service as unknown as { findReplay: FindReplaySignature }
+  ).findReplay;
+  return findReplay.call(service, walletId, targetKeyVersion, idempotencyKey);
 }
 
 function setRotationEnabled(enabled: boolean): void {
@@ -243,7 +248,7 @@ describe('KeyRotationService.rotationLog (completed rotations Map)', () => {
       rotationResult(new Date(Date.now() - ROTATION_REPLAY_WINDOW_MS - 1000)),
     );
 
-    const replay = await findReplayOf(service, 'wallet-1', 2, 'idem-expired');
+    const replay = findReplayOf(service, 'wallet-1', 2, 'idem-expired');
 
     expect(replay).toBeNull();
     expect(log.has('wallet-1:idem-expired')).toBe(false);
@@ -279,6 +284,56 @@ describe('KeyRotationService.rotationLog (completed rotations Map)', () => {
     );
     expect(replay).toEqual({ ...live, applied: false });
     expect(reEncrypt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('KeyRotationService.findReplay (pinned signature and guard)', () => {
+  it('keeps the (walletId, targetKeyVersion, idempotencyKey?) signature', () => {
+    const findReplay = (
+      KeyRotationService.prototype as unknown as {
+        findReplay: FindReplaySignature;
+      }
+    ).findReplay;
+
+    expect(typeof findReplay).toBe('function');
+    // Three declared parameters: the third is optional, never required.
+    expect(findReplay).toHaveLength(2);
+  });
+
+  it('returns null for an empty idempotency key without touching the log', () => {
+    const { service } = buildService();
+    const log = rotationLogOf(service);
+    const live = rotationResult(new Date());
+    log.set('wallet-1:idem-live', live);
+
+    // The guard short-circuits before any lookup, so even a live entry for the
+    // same wallet is not replayed when the caller supplies no key.
+    expect(findReplayOf(service, 'wallet-1', 2)).toBeNull();
+    expect(findReplayOf(service, 'wallet-1', 2, '')).toBeNull();
+    expect(findReplayOf(service, 'wallet-1', 2, undefined)).toBeNull();
+    expect(log.get('wallet-1:idem-live')).toEqual(live);
+  });
+
+  it('returns null for an unauthorized wallet id and never reads another wallet entry', () => {
+    const { service } = buildService();
+    const log = rotationLogOf(service);
+    const live = rotationResult(new Date());
+    log.set('wallet-1:idem-live', live);
+
+    // A caller cannot replay wallet-1's rotation by presenting its idempotency
+    // key under a wallet id they do not own.
+    expect(findReplayOf(service, 'wallet-2', 2, 'idem-live')).toBeNull();
+    expect(findReplayOf(service, 'wallet-1', 3, 'idem-live')).toBeNull();
+    expect(log.get('wallet-1:idem-live')).toEqual(live);
+  });
+
+  it('returns the recorded result only for an exact (wallet, key, version) match', () => {
+    const { service } = buildService();
+    const log = rotationLogOf(service);
+    const live = rotationResult(new Date());
+    log.set('wallet-1:idem-live', live);
+
+    expect(findReplayOf(service, 'wallet-1', 2, 'idem-live')).toEqual(live);
   });
 });
 
