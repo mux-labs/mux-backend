@@ -133,6 +133,20 @@ describe('normalizeRequestPath', () => {
   it('leaves a clean path unchanged', () => {
     expect(normalizeRequestPath('/health')).toBe('/health');
   });
+
+  it('preserves the root path instead of stripping it to an empty string', () => {
+    expect(normalizeRequestPath('/')).toBe('/');
+  });
+
+  it('strips only the query string when the path has no trailing slash', () => {
+    expect(normalizeRequestPath('/v1/wallets?limit=10&cursor=abc')).toBe(
+      '/v1/wallets',
+    );
+  });
+
+  it('strips a trailing slash even when the query string is empty', () => {
+    expect(normalizeRequestPath('/metrics/?')).toBe('/metrics');
+  });
 });
 
 describe('isPublicEndpoint', () => {

@@ -86,21 +86,56 @@ function rotationLogOf(
     .rotationLog;
 }
 
+/**
+ * The exact shape `findReplay` is pinned to. `idempotencyKey` is optional and
+ * the return is synchronous — widening either is a signature change.
+ */
+type FindReplaySignature = (
+  walletId: string,
+  targetKeyVersion: number,
+  idempotencyKey?: string,
+) => KeyRotationResult | null;
+
 function findReplayOf(
   service: KeyRotationService,
   walletId: string,
   targetKeyVersion: number,
+  idempotencyKey?: string,
+): KeyRotationResult | null {
+  const findReplay = (
+    service as unknown as { findReplay: FindReplaySignature }
+  ).findReplay;
+  return findReplay.call(service, walletId, targetKeyVersion, idempotencyKey);
+}
+
+/**
+ * The exact shape `replayKey` is pinned to: two required strings in, one
+ * string out, synchronous. Widening or reordering it is a signature change.
+ */
+type ReplayKeySignature = (walletId: string, idempotencyKey: string) => string;
+
+function replayKeyOf(
+  service: KeyRotationService,
+  walletId: string,
   idempotencyKey: string,
-): Promise<KeyRotationResult | null> {
+): string {
+  const replayKey = (
+    service as unknown as { replayKey: ReplayKeySignature }
+  ).replayKey;
+  return replayKey.call(service, walletId, idempotencyKey);
+}
+
+function assertRotationAuthorizedOf(
+  service: KeyRotationService,
+): (wallet: WalletKeyRecord, actor: KeyRotationActor) => void {
   return (
     service as unknown as {
-      findReplay(
-        walletId: string,
-        targetKeyVersion: number,
-        idempotencyKey: string,
-      ): Promise<KeyRotationResult | null>;
+      assertRotationAuthorized(
+        wallet: WalletKeyRecord,
+        actor: KeyRotationActor,
+      ): void;
     }
-  ).findReplay(walletId, targetKeyVersion, idempotencyKey);
+  ).assertRotationAuthorized.bind(service);
 }
 
 function setRotationEnabled(enabled: boolean): void {
@@ -243,7 +278,7 @@ describe('KeyRotationService.rotationLog (completed rotations Map)', () => {
       rotationResult(new Date(Date.now() - ROTATION_REPLAY_WINDOW_MS - 1000)),
     );
 
-    const replay = await findReplayOf(service, 'wallet-1', 2, 'idem-expired');
+    const replay = findReplayOf(service, 'wallet-1', 2, 'idem-expired');
 
     expect(replay).toBeNull();
     expect(log.has('wallet-1:idem-expired')).toBe(false);
@@ -279,6 +314,96 @@ describe('KeyRotationService.rotationLog (completed rotations Map)', () => {
     );
     expect(replay).toEqual({ ...live, applied: false });
     expect(reEncrypt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('KeyRotationService.findReplay (pinned signature and guard)', () => {
+  it('keeps the (walletId, targetKeyVersion, idempotencyKey?) signature', () => {
+    const findReplay = (
+      KeyRotationService.prototype as unknown as {
+        findReplay: FindReplaySignature;
+      }
+    ).findReplay;
+
+    expect(typeof findReplay).toBe('function');
+    // Three declared parameters: the third is optional, never required.
+    expect(findReplay).toHaveLength(2);
+  });
+
+  it('returns null for an empty idempotency key without touching the log', () => {
+    const { service } = buildService();
+    const log = rotationLogOf(service);
+    const live = rotationResult(new Date());
+    log.set('wallet-1:idem-live', live);
+
+    // The guard short-circuits before any lookup, so even a live entry for the
+    // same wallet is not replayed when the caller supplies no key.
+    expect(findReplayOf(service, 'wallet-1', 2)).toBeNull();
+    expect(findReplayOf(service, 'wallet-1', 2, '')).toBeNull();
+    expect(findReplayOf(service, 'wallet-1', 2, undefined)).toBeNull();
+    expect(log.get('wallet-1:idem-live')).toEqual(live);
+  });
+
+  it('returns null for an unauthorized wallet id and never reads another wallet entry', () => {
+    const { service } = buildService();
+    const log = rotationLogOf(service);
+    const live = rotationResult(new Date());
+    log.set('wallet-1:idem-live', live);
+
+    // A caller cannot replay wallet-1's rotation by presenting its idempotency
+    // key under a wallet id they do not own.
+    expect(findReplayOf(service, 'wallet-2', 2, 'idem-live')).toBeNull();
+    expect(findReplayOf(service, 'wallet-1', 3, 'idem-live')).toBeNull();
+    expect(log.get('wallet-1:idem-live')).toEqual(live);
+  });
+
+  it('returns the recorded result only for an exact (wallet, key, version) match', () => {
+    const { service } = buildService();
+    const log = rotationLogOf(service);
+    const live = rotationResult(new Date());
+    log.set('wallet-1:idem-live', live);
+
+    expect(findReplayOf(service, 'wallet-1', 2, 'idem-live')).toEqual(live);
+  });
+});
+
+describe('KeyRotationService.replayKey (pinned signature and guard)', () => {
+  it('keeps the (walletId, idempotencyKey) signature', () => {
+    const replayKey = (
+      KeyRotationService.prototype as unknown as {
+        replayKey: ReplayKeySignature;
+      }
+    ).replayKey;
+
+    expect(typeof replayKey).toBe('function');
+    // Two declared parameters, both required: no optional or extra arguments.
+    expect(replayKey).toHaveLength(2);
+  });
+
+  it('namespaces the idempotency key by wallet id', () => {
+    const { service } = buildService();
+
+    expect(replayKeyOf(service, 'wallet-1', 'idem-a')).toBe('wallet-1:idem-a');
+    expect(replayKeyOf(service, 'wallet-2', 'idem-a')).toBe('wallet-2:idem-a');
+  });
+
+  it('rejects an empty wallet id or idempotency key', () => {
+    const { service } = buildService();
+
+    expect(() => replayKeyOf(service, '', 'idem-a')).toThrow(
+      BadRequestException,
+    );
+    expect(() => replayKeyOf(service, 'wallet-1', '')).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('rejects an unauthorized wallet id', () => {
+    const { service } = buildService();
+
+    expect(() => replayKeyOf(service, 'wallet-2', 'idem-a')).toThrow(
+      ForbiddenException,
+    );
   });
 });
 
@@ -344,6 +469,85 @@ describe('KeyRotationService optional envelope provider (@Optional())', () => {
     expect(store.wallet.update).not.toHaveBeenCalled();
     expect(metrics.incrementCounter).toHaveBeenCalledWith(
       'key_rotation_envelope_provider_unbound',
+    );
+  });
+});
+
+describe('KeyRotationService.assertRotationAuthorized (signature + guard)', () => {
+  it('keeps the (wallet: WalletKeyRecord, actor: KeyRotationActor) => void signature', () => {
+    const { service } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(typeof guard).toBe('function');
+    expect(guard.length).toBe(2);
+    expect(guard(walletRecord(), OWNER)).toBeUndefined();
+  });
+
+  it('returns void for an authorized owner and for a guardian', () => {
+    const { service } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(
+      guard(walletRecord(), {
+        subjectId: 'owner-1',
+        role: 'owner',
+        correlationId: 'corr-1',
+      }),
+    ).toBeUndefined();
+    expect(
+      guard(walletRecord(), {
+        subjectId: 'guardian-1',
+        role: 'guardian',
+        correlationId: 'corr-2',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('refuses an empty actor with a ForbiddenException', () => {
+    const { service } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(() =>
+      guard(walletRecord(), {} as unknown as KeyRotationActor),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('refuses an unauthorized owner and a delegate with the guard error code', () => {
+    const { service, metrics } = buildService();
+    const guard = assertRotationAuthorizedOf(service);
+
+    expect(() =>
+      guard(walletRecord(), {
+        subjectId: 'intruder-1',
+        role: 'owner',
+        correlationId: 'corr-3',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: KeyRotationErrorCode.NOT_AUTHORIZED,
+          correlationId: 'corr-3',
+        }),
+      }),
+    );
+
+    expect(() =>
+      guard(walletRecord(), {
+        subjectId: 'delegate-1',
+        role: 'delegate',
+        correlationId: 'corr-4',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: KeyRotationErrorCode.INSUFFICIENT_ROLE,
+          correlationId: 'corr-4',
+        }),
+      }),
+    );
+
+    expect(metrics.incrementCounter).toHaveBeenCalledWith(
+      'key_rotation_authz_denied',
     );
   });
 });
@@ -436,5 +640,88 @@ describe('KeyRotationService.getKeyMetadata', () => {
     await expect(
       service.getKeyMetadata('../etc/passwd', OWNER),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('KeyRotationService.assertReadAuthorized (private guard contract)', () => {
+  type AssertReadAuthorized = (
+    wallet: WalletKeyRecord,
+    actor: KeyRotationActor,
+  ) => void;
+
+  function assertReadAuthorizedOf(service: KeyRotationService) {
+    return (
+      service as unknown as { assertReadAuthorized: AssertReadAuthorized }
+    ).assertReadAuthorized.bind(service);
+  }
+
+  it('keeps the (wallet: WalletKeyRecord, actor: KeyRotationActor) => void signature', () => {
+    const assertReadAuthorized = assertReadAuthorizedOf(buildService().service);
+
+    expect(assertReadAuthorized).toBeInstanceOf(Function);
+    expect(assertReadAuthorized.length).toBe(2);
+    expect(assertReadAuthorized.name).toBe('bound assertReadAuthorized');
+  });
+
+  it('returns void for an authorized owner', () => {
+    const { service, metrics } = buildService();
+
+    const result = assertReadAuthorizedOf(service)(walletRecord(), OWNER);
+
+    expect(result).toBeUndefined();
+    expect(metrics.incrementCounter).not.toHaveBeenCalled();
+  });
+
+  it('returns void for a non-owner principal', () => {
+    const { service, metrics } = buildService();
+    const delegate: KeyRotationActor = {
+      subjectId: 'delegate-1',
+      role: 'delegate',
+      correlationId: 'c',
+    };
+
+    const result = assertReadAuthorizedOf(service)(walletRecord(), delegate);
+
+    expect(result).toBeUndefined();
+    expect(metrics.incrementCounter).not.toHaveBeenCalled();
+  });
+
+  it('throws ForbiddenException NOT_AUTHORIZED for an unauthorized owner claim', () => {
+    const { service, metrics } = buildService();
+    const intruder: KeyRotationActor = {
+      subjectId: 'intruder-1',
+      role: 'owner',
+      correlationId: 'corr-intruder',
+    };
+
+    let thrown: unknown;
+    try {
+      assertReadAuthorizedOf(service)(walletRecord(), intruder);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(ForbiddenException);
+    expect((thrown as ForbiddenException).getResponse()).toEqual({
+      code: KeyRotationErrorCode.NOT_AUTHORIZED,
+      message: 'You are not allowed to read this wallet key metadata',
+      correlationId: 'corr-intruder',
+    });
+    expect(metrics.incrementCounter).toHaveBeenCalledWith(
+      'key_metadata_authz_denied',
+    );
+  });
+
+  it('throws for an empty actor subject claiming ownership', () => {
+    const { service } = buildService();
+    const emptyActor: KeyRotationActor = {
+      subjectId: '',
+      role: 'owner',
+      correlationId: '',
+    };
+
+    expect(() =>
+      assertReadAuthorizedOf(service)(walletRecord(), emptyActor),
+    ).toThrow(ForbiddenException);
   });
 });
