@@ -3,10 +3,29 @@ import {
   checkEnvelopeAtRest,
   checkNoStellarKeypairInMoneyPath,
   ENVELOPE_AT_REST_FIELDS,
+  modelType,
   verifyConsolidation,
   type FileMap,
   type VerificationResult,
 } from './verify-key-management-consolidation';
+
+describe('modelType', () => {
+  it('has the expected call shape (rel: string) => undefined | "money-path" | "source"', () => {
+    const fn: (rel: string) => undefined | 'money-path' | 'source' = modelType;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('returns undefined for empty or non-source inputs', () => {
+    expect(modelType('')).toBeUndefined();
+    expect(modelType('README.md')).toBeUndefined();
+  });
+
+  it('classifies money-path and general source files', () => {
+    expect(modelType('src/wallets/wallet.service.ts')).toBe('money-path');
+    expect(modelType('src/common/util.ts')).toBe('source');
+  });
+});
 
 describe('checkDenyByDefaultAuthz', () => {
   it('has the expected call shape (files: FileMap) => VerificationResult', () => {

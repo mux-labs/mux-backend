@@ -100,7 +100,7 @@ export const SECRET_PATTERN_DEFINITION_FILES = new Set([
  * Classifies a scanned path as a money-path service (wallet/payment/
  * orchestration/users), general source, or neither.
  */
-function modelType(rel: string): undefined | 'money-path' | 'source' {
+export function modelType(rel: string): undefined | 'money-path' | 'source' {
   if (/^src\/(wallets|payments|orchestration|users)\/.*\.ts$/.test(rel)) {
     return 'money-path';
   }
