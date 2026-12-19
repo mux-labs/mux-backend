@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   ServiceUnavailableException,
@@ -403,5 +404,92 @@ describe('FeeSponsorshipService.closeBudget', () => {
 
     expect(result.status).toBe(FeeSponsorshipBudgetStatus.CLOSED);
     expect(result.remainingAmount).toBe('0');
+  });
+});
+
+/**
+ * Regression tests for FeeSponsorshipService.validateCreateDto.
+ *
+ * These hold the private validateCreateDto signature and its guard:
+ * - validateCreateDto(dto: CreateFeeSponsorshipBudgetDto): void
+ * - Empty or unauthorized input fails with 400 INVALID_INPUT.
+ */
+describe('FeeSponsorshipService.validateCreateDto', () => {
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+
+  const validDto = (
+    overrides: Partial<CreateFeeSponsorshipBudgetDto> = {},
+  ): CreateFeeSponsorshipBudgetDto =>
+    ({
+      walletId: 'wallet-1',
+      sponsorId: 'sponsor-1',
+      limitAmount: '1000000',
+      network: FeeSponsorshipNetwork.TESTNET,
+      ...overrides,
+    }) as CreateFeeSponsorshipBudgetDto;
+
+  beforeEach(() => {
+    prisma = {
+      feeSponsorshipBudget: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+    };
+    metrics = { incrementCounter: jest.fn() };
+    service = new FeeSponsorshipService(prisma as any, metrics as any);
+  });
+
+  it('holds the validateCreateDto signature', () => {
+    const fn = (service as any).validateCreateDto as (
+      dto: CreateFeeSponsorshipBudgetDto,
+    ) => void;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('accepts a valid create DTO without throwing', () => {
+    expect(() => (service as any).validateCreateDto(validDto())).not.toThrow();
+  });
+
+  it('rejects an empty DTO with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto({} as CreateFeeSponsorshipBudgetDto),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      (service as any).validateCreateDto({} as CreateFeeSponsorshipBudgetDto),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
+
+  it('rejects an unauthorized (empty walletId) input with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto(validDto({ walletId: '' })),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
+
+  it('rejects a non-positive limitAmount with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto(validDto({ limitAmount: '0' })),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
   });
 });
