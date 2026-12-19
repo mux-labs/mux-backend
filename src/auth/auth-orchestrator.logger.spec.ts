@@ -339,3 +339,42 @@ describe('AuthOrchestratorService.describeProvider (#1336)', () => {
     });
   });
 });
+
+describe('AuthOrchestratorService.describeProvider signature (#1425)', () => {
+  let service: AuthOrchestratorService;
+
+  beforeEach(() => {
+    service = new AuthOrchestratorService();
+  });
+
+  it('keeps the private describeProvider(value: unknown): string signature', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      AuthOrchestratorService.prototype,
+      'describeProvider',
+    );
+
+    expect(descriptor).toBeDefined();
+    expect(typeof descriptor?.value).toBe('function');
+    expect(descriptor?.value).toHaveLength(1);
+    expect(
+      (service as unknown as { describeProvider(value: unknown): string })
+        .describeProvider,
+    ).toBe(descriptor?.value);
+  });
+
+  it('guards empty and unauthorized input without widening the signature', () => {
+    const describeProvider = (value: unknown): string =>
+      (
+        service as unknown as { describeProvider(value: unknown): string }
+      ).describeProvider(value);
+
+    expect(describeProvider('')).toBe('');
+    expect(describeProvider('   ')).toBe('   ');
+    expect(describeProvider('not-a-real-provider')).toBe(
+      'not-a-real-provider',
+    );
+    expect(describeProvider(undefined)).toBe('<undefined>');
+    expect(describeProvider(null)).toBe('<object>');
+    expect(describeProvider({ $ne: null })).toBe('<object>');
+  });
+});
