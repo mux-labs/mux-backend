@@ -5,6 +5,7 @@ import {
   DeveloperQuotaConfig,
   MAX_QUOTA_CLEANUP_INTERVAL_MS,
   MIN_QUOTA_CLEANUP_INTERVAL_MS,
+  RateLimitService,
   fresh,
   resolveCleanupIntervalMs,
   resolveDeveloperQuotaConfig,
@@ -80,6 +81,52 @@ describe('resolveDeveloperQuotaConfig', () => {
       resolveDeveloperQuotaConfig({ DEVELOPER_QUOTAS_ENABLED: 'false' })
         .enabled,
     ).toBe(false);
+  });
+});
+
+describe('RateLimitService.isQuotaEnabled', () => {
+  const service = new RateLimitService(
+    {} as never,
+    {} as never,
+  );
+
+  it('keeps the call shape: (env?: NodeJS.ProcessEnv) => boolean', () => {
+    // Compile-time guard: the signature must stay exactly
+    // `isQuotaEnabled(env: NodeJS.ProcessEnv = process.env): boolean`.
+    const isQuotaEnabled: (env?: NodeJS.ProcessEnv) => boolean =
+      service.isQuotaEnabled.bind(service);
+    const enabled: boolean = isQuotaEnabled({});
+
+    expect(typeof service.isQuotaEnabled).toBe('function');
+    expect(service.isQuotaEnabled.length).toBeLessThanOrEqual(1);
+    expect(enabled).toBe(false);
+  });
+
+  it('denies by default for empty input', () => {
+    expect(service.isQuotaEnabled({})).toBe(false);
+  });
+
+  it('stays disabled for unrecognized or unauthorized values', () => {
+    expect(
+      service.isQuotaEnabled({ DEVELOPER_QUOTAS_ENABLED: 'maybe' }),
+    ).toBe(false);
+    expect(
+      service.isQuotaEnabled({ DEVELOPER_QUOTAS_ENABLED: 'false' }),
+    ).toBe(false);
+  });
+
+  it('defaults to process.env when called with no arguments', () => {
+    const previous = process.env.DEVELOPER_QUOTAS_ENABLED;
+    process.env.DEVELOPER_QUOTAS_ENABLED = 'true';
+    try {
+      expect(service.isQuotaEnabled()).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.DEVELOPER_QUOTAS_ENABLED;
+      } else {
+        process.env.DEVELOPER_QUOTAS_ENABLED = previous;
+      }
+    }
   });
 });
 
