@@ -39,7 +39,7 @@ let yaml: any = null;
 // ---------------------------------------------------------------------------
 // CLI argument parsing (no external dep — keeps the script self-contained)
 // ---------------------------------------------------------------------------
-function parseArgs(argv: string[]): { format: 'json' | 'yaml'; out: string } {
+export function parseArgs(argv: string[]): { format: 'json' | 'yaml'; out: string } {
   let format: 'json' | 'yaml' = 'json';
   let out = resolve(__dirname, '..', 'openapi.json');
 
@@ -68,7 +68,7 @@ function parseArgs(argv: string[]): { format: 'json' | 'yaml'; out: string } {
 // an explicit security override.  Public endpoints (tagged "public" or paths
 // matching /health, /ready, /auth/authenticate) receive `security: []`.
 // ---------------------------------------------------------------------------
-function applySecurityRequirements(doc: OpenAPIObject): OpenAPIObject {
+export function applySecurityRequirements(doc: OpenAPIObject): OpenAPIObject {
   const PUBLIC_PATHS = new Set([
     '/health',
     '/ready',
@@ -108,7 +108,7 @@ function applySecurityRequirements(doc: OpenAPIObject): OpenAPIObject {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
-async function main() {
+export async function main() {
   const { format, out } = parseArgs(process.argv);
 
   // Lazy-import AppModule so the script only loads when invoked directly.
@@ -193,7 +193,9 @@ async function main() {
   console.log(`OpenAPI spec written to: ${out}`);
 }
 
-main().catch((err) => {
-  console.error('Failed to generate OpenAPI spec:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('Failed to generate OpenAPI spec:', err);
+    process.exit(1);
+  });
+}
