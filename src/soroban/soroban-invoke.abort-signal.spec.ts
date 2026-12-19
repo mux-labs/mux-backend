@@ -100,6 +100,12 @@ describe('SorobanInvokeService.rpcAbortSignal', () => {
         rpcAbortSignal(service, { ...baseRequest(), abortSignal }),
       ).toBeUndefined();
     });
+
+    it('returns undefined when the request itself is not an object', () => {
+      const { service } = makeService();
+      expect(rpcAbortSignal(service, undefined)).toBeUndefined();
+      expect(rpcAbortSignal(service, null)).toBeUndefined();
+    });
   });
 
   describe('wiring into the invoke retry loop', () => {

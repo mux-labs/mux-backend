@@ -158,6 +158,36 @@ describe('SorobanInvokeService.assertArguments (#1340)', () => {
     });
   });
 
+  describe('reject (#1490)', () => {
+    const typedEntry = (argType: string): AllowedContractFunction => ({
+      contract: 'test',
+      functionName: 'typed',
+      argTypes: [argType],
+      mainnetEnabled: false,
+    });
+
+    it.each([
+      ['U32', -1, 'expected a non-negative integer'],
+      ['Address', 'not-a-stellar-address', 'expected a Stellar address'],
+    ])(
+      'rejects an obviously wrong %s shape with the documented detail',
+      (argType, value, detail) => {
+        const err = captureHttpError(() =>
+          assertArguments(typedEntry(argType), [value]),
+        );
+
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(body(err)).toMatchObject({
+          code: InvokeErrorCode.ARGUMENT_MISMATCH,
+          correlationId: CORRELATION_ID,
+        });
+        expect(body(err).message).toBe(
+          `Argument 0 must be ${argType}: ${detail}`,
+        );
+      },
+    );
+  });
+
   describe('count', () => {
     const boolEntry = (n: number): AllowedContractFunction => ({
       contract: 'test',
