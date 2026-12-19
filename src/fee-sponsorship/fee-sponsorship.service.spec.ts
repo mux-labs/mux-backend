@@ -301,3 +301,67 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
     ).toThrow(ForbiddenException);
   });
 });
+
+/**
+ * Regression tests for FeeSponsorshipService.isFeeSponsorshipEnabled.
+ *
+ * These hold the no-arg signature and the fail-closed guard:
+ * - The method takes no arguments and returns a boolean.
+ * - Any value other than an explicit truthy flag keeps fee sponsorship disabled.
+ */
+describe('FeeSponsorshipService.isFeeSponsorshipEnabled', () => {
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+  const originalFlag = process.env.FEE_SPONSORSHIP_ENABLED;
+
+  beforeEach(() => {
+    prisma = {
+      feeSponsorshipBudget: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+    };
+    metrics = { incrementCounter: jest.fn() };
+    service = new FeeSponsorshipService(prisma as any, metrics as any);
+    delete process.env.FEE_SPONSORSHIP_ENABLED;
+  });
+
+  afterEach(() => {
+    if (originalFlag === undefined) {
+      delete process.env.FEE_SPONSORSHIP_ENABLED;
+    } else {
+      process.env.FEE_SPONSORSHIP_ENABLED = originalFlag;
+    }
+  });
+
+  it('holds the no-arg signature returning a boolean', () => {
+    const fn = service.isFeeSponsorshipEnabled as () => boolean;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(0);
+    expect(typeof fn()).toBe('boolean');
+  });
+
+  it('fails closed (returns false) when the flag is unset or empty', () => {
+    expect(service.isFeeSponsorshipEnabled()).toBe(false);
+
+    process.env.FEE_SPONSORSHIP_ENABLED = '';
+    expect(service.isFeeSponsorshipEnabled()).toBe(false);
+  });
+
+  it('fails closed (returns false) for unauthorized/unknown flag values', () => {
+    for (const value of ['false', '0', 'yes', 'TRUE', ' true', 'enabled']) {
+      process.env.FEE_SPONSORSHIP_ENABLED = value;
+      expect(service.isFeeSponsorshipEnabled()).toBe(false);
+    }
+  });
+
+  it('returns true only for explicit truthy flag values', () => {
+    process.env.FEE_SPONSORSHIP_ENABLED = 'true';
+    expect(service.isFeeSponsorshipEnabled()).toBe(true);
+
+    process.env.FEE_SPONSORSHIP_ENABLED = '1';
+    expect(service.isFeeSponsorshipEnabled()).toBe(true);
+  });
+});
