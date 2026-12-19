@@ -72,4 +72,52 @@ describe('AuthMetricsService', () => {
       );
     });
   });
+
+  describe('recordSuccess', () => {
+    it('keeps the (provider: string): void signature', () => {
+      expect(service.recordSuccess).toHaveLength(1);
+      expect(typeof service.recordSuccess).toBe('function');
+    });
+
+    it('logs and increments the success counter for a provider', () => {
+      const incrementSpy = jest
+        .spyOn((service as any).metricsService, 'incrementCounter')
+        .mockImplementation(() => undefined);
+
+      expect(service.recordSuccess('clerk')).toBeUndefined();
+      expect(debugSpy).toHaveBeenCalledWith('auth_success provider=clerk');
+      expect(incrementSpy).toHaveBeenCalledWith('auth_attempts_total', {
+        provider: 'clerk',
+        outcome: 'success',
+      });
+    });
+
+    it('returns undefined for empty input', () => {
+      const incrementSpy = jest
+        .spyOn((service as any).metricsService, 'incrementCounter')
+        .mockImplementation(() => undefined);
+
+      expect(service.recordSuccess('')).toBeUndefined();
+      expect(debugSpy).toHaveBeenCalledWith('auth_success provider=');
+      expect(incrementSpy).toHaveBeenCalledWith('auth_attempts_total', {
+        provider: '',
+        outcome: 'success',
+      });
+    });
+
+    it('returns undefined for unauthorized input', () => {
+      const incrementSpy = jest
+        .spyOn((service as any).metricsService, 'incrementCounter')
+        .mockImplementation(() => undefined);
+
+      expect(service.recordSuccess('unauthorized')).toBeUndefined();
+      expect(debugSpy).toHaveBeenCalledWith(
+        'auth_success provider=unauthorized',
+      );
+      expect(incrementSpy).toHaveBeenCalledWith('auth_attempts_total', {
+        provider: 'unauthorized',
+        outcome: 'success',
+      });
+    });
+  });
 });
