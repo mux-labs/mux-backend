@@ -154,6 +154,11 @@ export class InMemoryDeveloperQuotaWindowStore
     }
     return pruned.length;
   }
+
+  /** Drops every tracked developer window. */
+  clear(): void {
+    this.windows.clear();
+  }
 }
 
 /** Resolved, clamped quota configuration. */
@@ -363,5 +368,18 @@ export class RateLimitService {
     const remaining = Math.max(config.limitRpm - count, 0);
 
     return { allowed, remaining, resetAt, limitRpm: config.limitRpm };
+  }
+
+  /**
+   * Clears the in-process window counters.
+   *
+   * Only the local fallback store is cleared; a shared store is owned by its
+   * implementation and is not reachable from here. The signature is fixed at
+   * `reset(): void` — see issue #1469.
+   */
+  reset(): void {
+    if (this.windows instanceof InMemoryDeveloperQuotaWindowStore) {
+      this.windows.clear();
+    }
   }
 }
