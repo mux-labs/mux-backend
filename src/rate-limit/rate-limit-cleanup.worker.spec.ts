@@ -84,6 +84,37 @@ describe('RateLimitCleanupWorker', () => {
     });
   });
 
+  describe('onModuleInit', () => {
+    it('takes no parameters and returns void', () => {
+      expect(RateLimitCleanupWorker.prototype.onModuleInit).toHaveLength(0);
+      expect(
+        RateLimitCleanupWorker.prototype.onModuleInit.constructor.name,
+      ).toBe('Function');
+    });
+
+    it('returns undefined and schedules nothing when disabled', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'false' });
+      const setIntervalSpy = jest.spyOn(global, 'setInterval');
+
+      const result = worker.onModuleInit();
+
+      expect(result).toBeUndefined();
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      setIntervalSpy.mockRestore();
+    });
+
+    it('returns undefined and schedules a tick when enabled', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
+      const setIntervalSpy = jest.spyOn(global, 'setInterval');
+
+      const result = worker.onModuleInit();
+
+      expect(result).toBeUndefined();
+      expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+      setIntervalSpy.mockRestore();
+    });
+  });
+
   describe('fail-closed, non-fatal', () => {
     it('resolves to 0 when cleanupOldRecords rejects', async () => {
       worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
