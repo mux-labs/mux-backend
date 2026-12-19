@@ -1,5 +1,10 @@
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
-import { IdempotentUserService } from './idempotent-user.service';
+import {
+  ActorContext,
+  IdempotentUserErrorCode,
+  IdempotentUserService,
+} from './idempotent-user.service';
 
 describe('IdempotentUserService.createUserWithRaceHandling', () => {
   const createdUser = { id: 'user-1', address: 'GABC' };
@@ -118,6 +123,73 @@ describe('IdempotentUserService.createUserWithRaceHandling', () => {
         response: { errorCode: 'NOT_AUTHORIZED' },
       });
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('IdempotentUserService.enforceAuthorization', () => {
+  let service: IdempotentUserService;
+
+  beforeEach(() => {
+    service = new IdempotentUserService({} as any, {} as any);
+  });
+
+  it('keeps the private enforceAuthorization(actorContext: ActorContext): void signature', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      IdempotentUserService.prototype,
+      'enforceAuthorization',
+    );
+
+    expect(descriptor).toBeDefined();
+    expect(typeof descriptor?.value).toBe('function');
+    expect(descriptor?.value.length).toBe(1);
+    expect(descriptor?.value.constructor.name).toBe('Function');
+    expect(descriptor?.value.toString()).toContain('enforceAuthorization(actorContext');
+  });
+
+  it('returns undefined for an authorized actor', () => {
+    const actor: ActorContext = {
+      actorId: 'actor-1',
+      actorType: 'owner',
+      roles: ['owner'],
+    };
+
+    expect((service as any).enforceAuthorization(actor)).toBeUndefined();
+  });
+
+  it('throws NOT_AUTHORIZED when the actor context is missing', () => {
+    let thrown: unknown;
+    try {
+      (service as any).enforceAuthorization(undefined);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(BadRequestException);
+    expect((thrown as BadRequestException).getResponse()).toEqual({
+      errorCode: IdempotentUserErrorCode.NOT_AUTHORIZED,
+      message: 'Actor context is required',
+    });
+  });
+
+  it('throws NOT_AUTHORIZED when the actorId is empty', () => {
+    const actor: ActorContext = {
+      actorId: '',
+      actorType: 'owner',
+      roles: [],
+    };
+
+    let thrown: unknown;
+    try {
+      (service as any).enforceAuthorization(actor);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(BadRequestException);
+    expect((thrown as BadRequestException).getResponse()).toEqual({
+      errorCode: IdempotentUserErrorCode.NOT_AUTHORIZED,
+      message: 'Actor context is required',
     });
   });
 });
