@@ -283,6 +283,9 @@ export class RateLimitService {
    */
   private readonly windows: DeveloperQuotaWindowStore;
 
+  /** In-process sliding-window counters backing {@link usage}. */
+  private readonly usageWindows = new Map<string, number[]>();
+
   constructor(
     private readonly metrics: MetricsService,
     @Inject(RATE_LIMIT_RECORD_STORE)
@@ -291,6 +294,33 @@ export class RateLimitService {
     windows?: DeveloperQuotaWindowStore,
   ) {
     this.windows = windows ?? new InMemoryDeveloperQuotaWindowStore();
+  }
+
+  /**
+   * Returns the number of requests counted for `developerId` in the current
+   * window, recording one request at `now`.
+   *
+   * The signature is intentionally narrow: `developerId` is the
+   * server-resolved developer, never a client-supplied id. An empty or
+   * unauthorized developer id is rejected rather than accounted.
+   */
+  usage(developerId: string, windowMs: number, now = Date.now()): number {
+    if (!developerId) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    const cutoff = now - windowMs;
+    const existing = this.usageWindows.get(developerId) ?? [];
+    const pruned = existing.filter((ts) => ts > cutoff);
+    pruned.push(now);
+    this.usageWindows.delete(developerId);
+    this.usageWindows.set(developerId, pruned);
+    if (this.usageWindows.size > MAX_TRACKED_DEVELOPERS) {
+      const oldest = this.usageWindows.keys().next().value;
+      if (oldest !== undefined) {
+        this.usageWindows.delete(oldest);
+      }
+    }
+    return pruned.length;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { fresh } from './rate-limit.service';
+import { fresh, RateLimitService } from './rate-limit.service';
 
 describe('fresh', () => {
   it('returns the requested quota when it is within the ceiling', () => {
