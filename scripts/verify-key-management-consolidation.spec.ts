@@ -30,6 +30,118 @@ describe('checkDenyByDefaultAuthz', () => {
     expect(result.status).toBe('fail');
     expect(result.locations).toContain('src/wallets/wallets.controller.ts:1');
   });
+
+  describe('documented deny-by-default behavior', () => {
+    const FILTER = 'src/common/filters/http-exception.filter.ts';
+    const WALLET = 'src/wallets/wallet.service.ts';
+
+    const compliantFiles = (): FileMap => ({
+      [FILTER]: [
+        'export const PUBLIC_ENDPOINT_ALLOWLIST: readonly string[] = [',
+        "  '/health',",
+        '];',
+        'export function isPublic(path: string): boolean {',
+        '  return PUBLIC_ENDPOINT_ALLOWLIST.some((entry) => entry === path);',
+        '}',
+      ].join('\n'),
+      [WALLET]: [
+        'export class WalletService {',
+        '  register(actor: Actor) {',
+        "    if (actor.role !== 'owner') {",
+        "      throw new ForbiddenException('wallet.register denied');",
+        '    }',
+        '  }',
+        '  setSuccessor(actor: Actor) {',
+        "    if (!['owner', 'delegate', 'guardian'].includes(actor.role)) {",
+        "      throw new ForbiddenException('successor.set denied');",
+        '    }',
+        '  }',
+        '}',
+      ].join('\n'),
+    });
+
+    it('passes when the public allowlist gate and owner/delegate/guardian authz are present', () => {
+      const result = checkDenyByDefaultAuthz(compliantFiles());
+      expect(result.id).toBe('KMV-008');
+      expect(result.severity).toBe('error');
+      expect(result.status).toBe('pass');
+      expect(result.message).toMatch(/deny by default/i);
+      expect(result.locations).toEqual([FILTER, WALLET]);
+    });
+
+    it('fails when the PUBLIC_ENDPOINT_ALLOWLIST deny-by-default gate is missing', () => {
+      const files = compliantFiles();
+      files[FILTER] = [
+        'export function isPublic(path: string): boolean {',
+        "  return path === '/health';",
+        '}',
+      ].join('\n');
+
+      const result = checkDenyByDefaultAuthz(files);
+      expect(result.status).toBe('fail');
+      expect(result.message).toContain(
+        `${FILTER} does not define the PUBLIC_ENDPOINT_ALLOWLIST deny-by-default gate`,
+      );
+      expect(result.locations).toEqual([FILTER, WALLET]);
+    });
+
+    it('fails when owner-only authorization for custody-key mutations is missing', () => {
+      const files = compliantFiles();
+      files[WALLET] = [
+        'export class WalletService {',
+        '  register(actor: Actor) {',
+        '    return actor;',
+        '  }',
+        '  setSuccessor(actor: Actor) {',
+        "    if (!['owner', 'delegate', 'guardian'].includes(actor.role)) {",
+        "      throw new ForbiddenException('successor.set denied');",
+        '    }',
+        '  }',
+        '}',
+      ].join('\n');
+
+      const result = checkDenyByDefaultAuthz(files);
+      expect(result.status).toBe('fail');
+      expect(result.message).toContain(
+        `${WALLET} does not enforce owner-only authorization for custody-key mutations`,
+      );
+    });
+
+    it('fails when the owner/delegate/guardian role whitelist is missing', () => {
+      const files = compliantFiles();
+      files[WALLET] = [
+        'export class WalletService {',
+        '  register(actor: Actor) {',
+        "    if (actor.role !== 'owner') {",
+        "      throw new ForbiddenException('wallet.register denied');",
+        '    }',
+        '  }',
+        '  setSuccessor(actor: Actor) {',
+        "    if (actor.role !== 'owner') {",
+        "      throw new ForbiddenException('successor.set denied');",
+        '    }',
+        '  }',
+        '}',
+      ].join('\n');
+
+      const result = checkDenyByDefaultAuthz(files);
+      expect(result.status).toBe('fail');
+      expect(result.message).toContain(
+        `${WALLET} does not whitelist owner/delegate/guardian roles for authorized mutations`,
+      );
+    });
+
+    it('reports every missing invariant at once and never passes on a partial allowlist', () => {
+      const result = checkDenyByDefaultAuthz({
+        [FILTER]: 'export const PUBLIC_ENDPOINT_ALLOWLIST = [];',
+        [WALLET]: 'export class WalletService {}',
+      });
+      expect(result.status).toBe('fail');
+      expect(result.message).toContain('PUBLIC_ENDPOINT_ALLOWLIST deny-by-default gate');
+      expect(result.message).toContain('owner-only authorization');
+      expect(result.message).toContain('owner/delegate/guardian roles');
+    });
+  });
 });
 
 describe('checkNoStellarKeypairInMoneyPath', () => {
