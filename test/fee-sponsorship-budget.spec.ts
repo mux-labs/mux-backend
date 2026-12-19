@@ -372,3 +372,44 @@ describe('FeeSponsorshipController.updateBudget', () => {
     expect(mockService.updateBudget).not.toHaveBeenCalled();
   });
 });
+
+describe('FeeSponsorshipController.listBudgets', () => {
+  let controller: FeeSponsorshipController;
+  let mockService: { listBudgets: jest.Mock };
+
+  beforeEach(() => {
+    mockService = {
+      listBudgets: jest.fn().mockResolvedValue({ items: [], nextCursor: null }),
+    };
+    controller = new FeeSponsorshipController(mockService as any);
+  });
+
+  it('keeps the (query) signature and returns an empty page for empty input', async () => {
+    expect(FeeSponsorshipController.prototype.listBudgets.length).toBe(1);
+
+    const query = {
+      walletId: 'wallet-1',
+      network: FeeSponsorshipNetwork.TESTNET,
+      limit: 20,
+      cursor: undefined,
+    } as any;
+
+    const result = await controller.listBudgets(query);
+
+    expect(mockService.listBudgets).toHaveBeenCalledTimes(1);
+    expect(mockService.listBudgets).toHaveBeenCalledWith(
+      'wallet-1',
+      expect.objectContaining({ subjectId: 'dev-1', role: 'owner' }),
+      FeeSponsorshipNetwork.TESTNET,
+      { limit: 20, cursor: undefined },
+    );
+    expect(result).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('rejects an unauthorized request with no authenticated developer', async () => {
+    await expect(
+      controller.listBudgets({ walletId: 'wallet-1' } as any),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(mockService.listBudgets).not.toHaveBeenCalled();
+  });
+});
