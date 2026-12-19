@@ -110,7 +110,7 @@ function modelType(rel: string): undefined | 'money-path' | 'source' {
   return undefined;
 }
 
-function scanLines(
+export function scanLines(
   files: FileMap,
   predicate: (rel: string, line: string, lineNo: number) => boolean,
 ): string[] {
