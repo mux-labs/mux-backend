@@ -122,3 +122,66 @@ describe('DeveloperQuotaGuard.canActivate', () => {
     ).toThrow(HttpException);
   });
 });
+
+describe('DeveloperQuotaGuard.setHeader', () => {
+  const buildGuard = () =>
+    new DeveloperQuotaGuard({
+      isQuotaEnabled: () => true,
+      consume: () => ({ allowed: true }),
+    } as never);
+
+  const callSetHeader = (
+    guard: DeveloperQuotaGuard,
+    request: QuotaRequest,
+    name: string,
+    value: string,
+  ): void =>
+    (
+      guard as unknown as {
+        setHeader: (request: QuotaRequest, name: string, value: string) => void;
+      }
+    ).setHeader(request, name, value);
+
+  it('holds the setHeader(request: QuotaRequest, name: string, value: string): void signature', () => {
+    const guard = buildGuard();
+    const setHeader: (
+      request: QuotaRequest,
+      name: string,
+      value: string,
+    ) => void = (
+      guard as unknown as {
+        setHeader: (request: QuotaRequest, name: string, value: string) => void;
+      }
+    ).setHeader.bind(guard);
+
+    expect(typeof setHeader).toBe('function');
+    expect(setHeader.length).toBe(3);
+    expect(setHeader).toBeInstanceOf(Function);
+  });
+
+  it('calls request.set with the (name, value) pair', () => {
+    const guard = buildGuard();
+    const set = jest.fn();
+    const request: QuotaRequest = { set };
+
+    callSetHeader(guard, request, 'X-RateLimit-Limit', '60');
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith('X-RateLimit-Limit', '60');
+  });
+
+  it('returns undefined and does not throw when request.set is missing', () => {
+    const guard = buildGuard();
+    const request: QuotaRequest = {};
+
+    expect(callSetHeader(guard, request, 'Retry-After', '1')).toBeUndefined();
+  });
+
+  it('returns undefined and does not throw for an empty request', () => {
+    const guard = buildGuard();
+
+    expect(
+      callSetHeader(guard, {} as QuotaRequest, 'X-RateLimit-Limit', '60'),
+    ).toBeUndefined();
+  });
+});
