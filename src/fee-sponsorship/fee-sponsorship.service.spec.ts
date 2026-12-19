@@ -2,16 +2,19 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import {
+  FeeSponsorshipBudget,
   FeeSponsorshipBudgetStatus,
   FeeSponsorshipNetwork,
   SponsorshipActor,
 } from './domain/fee-sponsorship-budget.model';
 import { FeeSponsorshipErrorCode } from './fee-sponsorship-error-codes';
 import { CreateFeeSponsorshipBudgetDto } from './dto/create-fee-sponsorship-budget.dto';
+import { UpdateFeeSponsorshipBudgetDto } from './dto/update-fee-sponsorship-budget.dto';
 
 /**
  * Regression tests for FeeSponsorshipService.createBudget.
@@ -193,6 +196,58 @@ describe('FeeSponsorshipService.createBudget', () => {
     );
     expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
   });
+
+  describe('signature and guard contract', () => {
+    it('keeps the createBudget(dto, actor) call shape and returns a budget', async () => {
+      // Compile-time pin: fails to type-check if the signature is widened or changed.
+      const createBudget: (
+        dto: CreateFeeSponsorshipBudgetDto,
+        actor: SponsorshipActor,
+      ) => Promise<FeeSponsorshipBudget> = service.createBudget.bind(service);
+
+      expect(createBudget.length).toBe(2);
+
+      const result = await createBudget(baseDto(), ownerActor);
+
+      expect(result).toMatchObject({
+        id: 'budget-1',
+        walletId,
+        sponsorId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+      });
+    });
+
+    it('rejects empty input with INVALID_INPUT', async () => {
+      const emptyDto = {} as CreateFeeSponsorshipBudgetDto;
+
+      await expect(
+        service.createBudget(emptyDto, ownerActor),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      });
+      expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unauthorized actor with NOT_AUTHORIZED', async () => {
+      const unauthorized: SponsorshipActor = {
+        subjectId: 'someone-else',
+        role: 'api-key',
+        correlationId: 'corr-3',
+      };
+
+      await expect(
+        service.createBudget(baseDto(), unauthorized),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
+        }),
+      });
+      expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /**
@@ -304,16 +359,96 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
 });
 
 /**
- * Regression tests for FeeSponsorshipService.findActiveBudget.
+ * Regression tests for FeeSponsorshipService.isFeeSponsorshipEnabled.
  *
- * These hold the private helper's signature and its guard behavior:
- * - Signature stays (walletId: string, network: FeeSponsorshipNetwork)
- *   returning Promise<FeeSponsorshipBudget | null>.
- * - The lookup is always scoped to the wallet, the network, ACTIVE status and
- *   non-deleted rows, so an empty or unauthorized wallet id can never match a
- *   budget belonging to someone else.
+ * These hold the no-arg signature and the fail-closed guard:
+ * - The method takes no arguments and returns a boolean.
+ * - Any value other than an explicit truthy flag keeps fee sponsorship disabled.
  */
-describe('FeeSponsorshipService.findActiveBudget', () => {
+describe('FeeSponsorshipService.isFeeSponsorshipEnabled', () => {
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+  const originalFlag = process.env.FEE_SPONSORSHIP_ENABLED;
+
+  beforeEach(() => {
+    prisma = {
+      feeSponsorshipBudget: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+    };
+    metrics = { incrementCounter: jest.fn() };
+    service = new FeeSponsorshipService(prisma as any, metrics as any);
+    delete process.env.FEE_SPONSORSHIP_ENABLED;
+  });
+
+  afterEach(() => {
+    if (originalFlag === undefined) {
+      delete process.env.FEE_SPONSORSHIP_ENABLED;
+    } else {
+      process.env.FEE_SPONSORSHIP_ENABLED = originalFlag;
+    }
+  });
+
+  it('holds the no-arg signature returning a boolean', () => {
+    const fn = service.isFeeSponsorshipEnabled as () => boolean;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(0);
+    expect(typeof fn()).toBe('boolean');
+  });
+
+  it('fails closed (returns false) when the flag is unset or empty', () => {
+    expect(service.isFeeSponsorshipEnabled()).toBe(false);
+
+    process.env.FEE_SPONSORSHIP_ENABLED = '';
+    expect(service.isFeeSponsorshipEnabled()).toBe(false);
+  });
+
+  it('fails closed (returns false) for unauthorized/unknown flag values', () => {
+    for (const value of ['false', '0', 'yes', 'TRUE', ' true', 'enabled']) {
+      process.env.FEE_SPONSORSHIP_ENABLED = value;
+      expect(service.isFeeSponsorshipEnabled()).toBe(false);
+    }
+  });
+
+  it('returns true only for explicit truthy flag values', () => {
+    process.env.FEE_SPONSORSHIP_ENABLED = 'true';
+    expect(service.isFeeSponsorshipEnabled()).toBe(true);
+
+    process.env.FEE_SPONSORSHIP_ENABLED = '1';
+    expect(service.isFeeSponsorshipEnabled()).toBe(true);
+  });
+});
+
+/**
+ * Regression tests for FeeSponsorshipService.updateBudget.
+ *
+ * These hold the updateBudget(budgetId, dto, actor) call shape and the
+ * deny-by-default guard:
+ * - The signature is not widened; the call shape is (budgetId, dto, actor).
+ * - An unauthorized actor is rejected with NOT_AUTHORIZED before any write.
+ * - Empty input is rejected with BUDGET_NOT_FOUND when the budget is missing.
+ */
+describe('FeeSponsorshipService.updateBudget', () => {
+  const budgetId = 'budget-1';
+
+  const walletId = 'wallet-1';
+  const sponsorId = 'sponsor-1';
+
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+
+  const ownerActor: SponsorshipActor = {
+    subjectId: sponsorId,
+    role: 'owner',
+    correlationId: 'corr-update',
+  };
+
+  const storedBudget = (overrides: Record<string, unknown> = {}) => ({
+    id: budgetId,
   const walletId = 'wallet-1';
   const sponsorId = 'sponsor-1';
 
@@ -328,7 +463,7 @@ describe('FeeSponsorshipService.findActiveBudget', () => {
   };
 
   const storedBudget = (overrides: Record<string, unknown> = {}) => ({
-    id: 'budget-1',
+    id: budgetId,
     walletId,
     sponsorId,
     limitAmount: '1000000',
@@ -356,29 +491,38 @@ describe('FeeSponsorshipService.findActiveBudget', () => {
     service = new FeeSponsorshipService(prisma as any, metrics as any);
   });
 
+  it('keeps the updateBudget(budgetId, dto, actor) call shape and returns a budget', async () => {
+    // Compile-time pin: fails to type-check if the signature is widened or changed.
+    const updateBudget: (
+      budgetId: string,
+      dto: UpdateFeeSponsorshipBudgetDto,
+      actor: SponsorshipActor,
+    ) => Promise<FeeSponsorshipBudget> = service.updateBudget.bind(service);
+
+    expect(updateBudget.length).toBe(3);
+
+    const dto: UpdateFeeSponsorshipBudgetDto = { note: 'updated note' };
+    const result = await updateBudget(budgetId, dto, ownerActor);
+
+    expect(prisma.feeSponsorshipBudget.findUnique).toHaveBeenCalledWith({
+      where: { id: budgetId },
+    });
+    expect(prisma.feeSponsorshipBudget.update).toHaveBeenCalledWith({
+      where: { id: budgetId },
+      data: { note: 'updated note' },
+    });
+    expect(result).toMatchObject({
+      id: budgetId,
+      walletId,
+      sponsorId,
+      status: FeeSponsorshipBudgetStatus.ACTIVE,
+    });
+  });
+
   it('holds the findActiveBudget signature and call shape', async () => {
     const fn = (service as any).findActiveBudget as (
       walletId: string,
       network: FeeSponsorshipNetwork,
-    ) => Promise<unknown>;
-
-    expect(typeof fn).toBe('function');
-    expect(fn.length).toBe(2);
-
-    await fn(walletId, FeeSponsorshipNetwork.TESTNET);
-
-    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledTimes(1);
-    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
-      where: {
-        walletId,
-        network: FeeSponsorshipNetwork.TESTNET,
-        status: FeeSponsorshipBudgetStatus.ACTIVE,
-        deletedAt: null,
-      },
-    });
-  });
-
-
     ) => Promise<unknown>;
 
     expect(typeof fn).toBe('function');
@@ -485,6 +629,15 @@ describe('FeeSponsorshipService.findActiveBudget', () => {
         code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
       }),
     });
+    expect(prisma.feeSponsorshipBudget.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty input for a missing budget with BUDGET_NOT_FOUND', async () => {
+    prisma.feeSponsorshipBudget.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.updateBudget(budgetId, {} as UpdateFeeSponsorshipBudgetDto, ownerActor),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.feeSponsorshipBudget.update).not.toHaveBeenCalled();
   });
 
