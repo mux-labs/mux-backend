@@ -1,16 +1,20 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import {
+  FeeSponsorshipBudget,
   FeeSponsorshipBudgetStatus,
   FeeSponsorshipNetwork,
   SponsorshipActor,
 } from './domain/fee-sponsorship-budget.model';
 import { FeeSponsorshipErrorCode } from './fee-sponsorship-error-codes';
 import { CreateFeeSponsorshipBudgetDto } from './dto/create-fee-sponsorship-budget.dto';
+import { UpdateFeeSponsorshipBudgetDto } from './dto/update-fee-sponsorship-budget.dto';
 
 /**
  * Regression tests for FeeSponsorshipService.createBudget.
@@ -192,6 +196,58 @@ describe('FeeSponsorshipService.createBudget', () => {
     );
     expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
   });
+
+  describe('signature and guard contract', () => {
+    it('keeps the createBudget(dto, actor) call shape and returns a budget', async () => {
+      // Compile-time pin: fails to type-check if the signature is widened or changed.
+      const createBudget: (
+        dto: CreateFeeSponsorshipBudgetDto,
+        actor: SponsorshipActor,
+      ) => Promise<FeeSponsorshipBudget> = service.createBudget.bind(service);
+
+      expect(createBudget.length).toBe(2);
+
+      const result = await createBudget(baseDto(), ownerActor);
+
+      expect(result).toMatchObject({
+        id: 'budget-1',
+        walletId,
+        sponsorId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+      });
+    });
+
+    it('rejects empty input with INVALID_INPUT', async () => {
+      const emptyDto = {} as CreateFeeSponsorshipBudgetDto;
+
+      await expect(
+        service.createBudget(emptyDto, ownerActor),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      });
+      expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unauthorized actor with NOT_AUTHORIZED', async () => {
+      const unauthorized: SponsorshipActor = {
+        subjectId: 'someone-else',
+        role: 'api-key',
+        correlationId: 'corr-3',
+      };
+
+      await expect(
+        service.createBudget(baseDto(), unauthorized),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
+        }),
+      });
+      expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /**
@@ -299,5 +355,107 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
     expect(() =>
       fn(walletId, stranger, 'corr-auth', sponsorId),
     ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * Regression tests for FeeSponsorshipService.redactSponsorId.
+ *
+ * These pin the private helper's call shape and its guard:
+ * - Signature stays `private redactSponsorId(sponsorId: string): string`.
+ * - Empty or too-short (unauthorized) input returns the `***` placeholder.
+ * - Longer ids keep only a short prefix and suffix.
+ */
+describe('FeeSponsorshipService.redactSponsorId', () => {
+  let service: FeeSponsorshipService;
+
+  beforeEach(() => {
+    service = new FeeSponsorshipService({} as any, {} as any);
+  });
+
+  const redactSponsorId = (sponsorId: string): string =>
+    (service as any).redactSponsorId(sponsorId);
+
+  it('holds the redactSponsorId signature', () => {
+    const fn = (service as any).redactSponsorId as (
+      sponsorId: string,
+    ) => string;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('returns *** for empty input', () => {
+    expect(redactSponsorId('')).toBe('***');
+  });
+
+  it('returns *** for short or unauthorized input', () => {
+    expect(redactSponsorId('short')).toBe('***');
+    expect(redactSponsorId('0123456789')).toBe('***');
+  });
+
+  it('redacts a long sponsor id to a short prefix and suffix', () => {
+    expect(redactSponsorId('GABCDEFGHIJKLMNOPQRSTUVWXYZ234567')).toB
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('returns *** for empty input', () => {
+    expect(redactSponsorId('')).toBe('***');
+  });
+
+  it('returns *** for short or unauthorized input', () => {
+    expect(redactSponsorId('short')).toBe('***');
+    expect(redactSponsorId('0123456789')).toBe('***');
+  });
+
+  it('redacts a long sponsor id to a short prefix and suffix', () => {
+    expect(redactSponsorId('GABCDEFGHIJKLMNOPQRSTUVWXYZ234567')).toBe(
+      'GABCDE…4567',
+    );
+  });
+
+  it('accepts a valid create DTO without throwing', () => {
+    expect(() => (service as any).validateCreateDto(validDto())).not.toThrow();
+  });
+
+  it('rejects an empty DTO with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto({} as CreateFeeSponsorshipBudgetDto),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      (service as any).validateCreateDto({} as CreateFeeSponsorshipBudgetDto),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
+
+  it('rejects an unauthorized (empty walletId) input with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto(validDto({ walletId: '' })),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
+
+  it('rejects a non-positive limitAmount with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto(validDto({ limitAmount: '0' })),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
   });
 });
