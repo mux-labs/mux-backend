@@ -147,6 +147,28 @@ describe('RateLimitCleanupWorker', () => {
     });
   });
 
+  describe('run() signature', () => {
+    it('keeps the async run(): Promise<number> call shape', () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'false' });
+
+      const run: () => Promise<number> = worker.run.bind(worker);
+
+      expect(run).toBeInstanceOf(Function);
+      expect(worker.run.length).toBe(0);
+      expect(worker.run.constructor.name).toBe('AsyncFunction');
+      const pending = worker.run();
+      expect(pending).toBeInstanceOf(Promise);
+      await expect(pending).resolves.toBe(0);
+    });
+
+    it('returns 0 for empty/unauthorized input when the worker is disabled', async () => {
+      worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'false' });
+
+      await expect(worker.run()).resolves.toBe(0);
+      expect(rateLimitService.cleanupOldRecords).not.toHaveBeenCalled();
+    });
+  });
+
   describe('fail-closed, non-fatal', () => {
     it('resolves to 0 when cleanupOldRecords rejects', async () => {
       worker = build({ RATE_LIMIT_CLEANUP_ENABLED: 'true' });
