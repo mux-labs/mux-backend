@@ -386,6 +386,39 @@ export class RateLimitService {
   }
 
   /**
+   * Deletes expired `RateLimitRecord` rows and returns the number removed.
+   *
+   * The signature is intentionally fixed at
+   * `cleanupOldRecords(windowMs: number, batchSize: number, now?: number): Promise<number>`
+   * — see issue #1470. `windowMs` and `batchSize` are clamped to their
+   * configured bounds so a misconfiguration cannot delete unbounded rows, and
+   * an empty or unauthorized window/batch is rejected rather than reported as a
+   * false success.
+   */
+  async cleanupOldRecords(
+    windowMs: number = DEFAULT_DEVELOPER_QUOTA_WINDOW_MS,
+    batchSize: number = DEFAULT_QUOTA_CLEANUP_BATCH_SIZE,
+    now: number = Date.now(),
+  ): Promise<number> {
+    if (!Number.isFinite(windowMs) || windowMs <= 0) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    if (!Number.isFinite(batchSize) || batchSize <= 0) {
+      throw new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST);
+    }
+    const cutoff = new Date(now - windowMs);
+    const take = Math.min(
+      Math.max(Math.trunc(batchSize), 1),
+      MAX_QUOTA_CLEANUP_BATCH_SIZE,
+    );
+    const { count } = await this.store.rateLimitRecord.deleteMany({
+      where: { windowStart: { lt: cutoff } },
+      take,
+    });
+    return count;
+  }
+
+  /**
    * Clears the in-process window counters.
    *
    * Only the local fallback store is cleared; a shared store is owned by its

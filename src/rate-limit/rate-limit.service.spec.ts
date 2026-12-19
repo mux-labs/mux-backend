@@ -1,4 +1,6 @@
 import {
+  DEFAULT_DEVELOPER_QUOTA_WINDOW_MS,
+  DEFAULT_QUOTA_CLEANUP_BATCH_SIZE,
   DeveloperQuotaErrorCode,
   fresh,
   RateLimitService,
@@ -63,6 +65,60 @@ describe('RateLimitService.storeWindow', () => {
     expect(() => storeWindow('', [1])).toThrow(
       new Error(DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST),
     );
+  });
+});
+
+describe('RateLimitService.cleanupOldRecords', () => {
+  const buildService = (deleteMany = jest.fn()) =>
+    new RateLimitService(
+      {} as never,
+      { rateLimitRecord: { deleteMany } },
+    );
+
+  it('keeps the cleanupOldRecords(windowMs, batchSize, now): Promise<number> call shape', async () => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 3 });
+    const service = buildService(deleteMany);
+
+    // Compile-time guard: widening the signature (e.g. adding a parameter or
+    // changing the return type) breaks this assignment.
+    const cleanupOldRecords: (
+      windowMs?: number,
+      batchSize?: number,
+      now?: number,
+    ) => Promise<number> = service.cleanupOldRecords.bind(service);
+
+    expect(service.cleanupOldRecords.length).toBe(3);
+    await expect(cleanupOldRecords()).resolves.toBe(3);
+  });
+
+  it('applies the windowMs, batchSize and now defaults', async () => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+    const service = buildService(deleteMany);
+    const now = 1_700_000_000_000;
+
+    await service.cleanupOldRecords(undefined, undefined, now);
+
+    expect(deleteMany).toHaveBeenCalledWith({
+      where: {
+        windowStart: {
+          lt: new Date(now - DEFAULT_DEVELOPER_QUOTA_WINDOW_MS),
+        },
+      },
+      take: DEFAULT_QUOTA_CLEANUP_BATCH_SIZE,
+    });
+  });
+
+  it('rejects an empty or unauthorized window or batch', async () => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+    const service = buildService(deleteMany);
+
+    await expect(service.cleanupOldRecords(0, 10)).rejects.toThrow(
+      DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST,
+    );
+    await expect(service.cleanupOldRecords(60_000, 0)).rejects.toThrow(
+      DeveloperQuotaErrorCode.UNATTRIBUTED_REQUEST,
+    );
+    expect(deleteMany).not.toHaveBeenCalled();
   });
 });
 
