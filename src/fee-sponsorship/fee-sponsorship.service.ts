@@ -714,11 +714,10 @@ export class FeeSponsorshipService {
    * The only unique key on this model besides the uuid primary key is the
    * partial index on ACTIVE (walletId, network) rows.
    */
-  private isActiveBudgetUniqueViolation(err: unknown): boolean {
+  isActiveBudgetUniqueViolation(err: unknown): boolean {
     return (
       err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
     );
-  }
   }
 
   /**
