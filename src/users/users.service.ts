@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { IdempotentUserService } from './idempotent-user.service';
-import { ActorContext, RequestContext } from './types';
+import {
+  ActorContext,
+  IdempotentUserService,
+  RequestContext,
+} from './idempotent-user.service';
 
 @Injectable()
 export class UsersService {
