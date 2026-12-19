@@ -1,5 +1,7 @@
 import {
   fresh,
+  MAX_DEVELOPER_QUOTA_RPM,
+  maxQuotaRpm,
   resolveCleanupIntervalMs,
   resolveDeveloperQuotaConfig,
 } from './rate-limit.service';
@@ -22,6 +24,36 @@ describe('fresh', () => {
 
     expect(fresh(ceiling)).toBe(ceiling);
     expect(fresh(ceiling + 1)).toBe(ceiling);
+  });
+});
+
+describe('maxQuotaRpm', () => {
+  it('is the hard ceiling on per-developer quotas', () => {
+    expect(maxQuotaRpm({})).toBe(MAX_DEVELOPER_QUOTA_RPM);
+    expect(
+      maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: String(MAX_DEVELOPER_QUOTA_RPM) }),
+    ).toBe(MAX_DEVELOPER_QUOTA_RPM);
+  });
+
+  it('tightens every quota when DEVELOPER_QUOTA_MAX_RPM is lowered', () => {
+    const env = { DEVELOPER_QUOTA_MAX_RPM: '50' };
+
+    expect(maxQuotaRpm(env)).toBe(50);
+    expect(
+      resolveDeveloperQuotaConfig({
+        ...env,
+        DEVELOPER_QUOTA_DEFAULT_RPM: '600',
+      }).limitRpm,
+    ).toBe(50);
+  });
+
+  it('is clamped to MAX_DEVELOPER_QUOTA_RPM so configuration cannot raise it', () => {
+    expect(
+      maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: String(MAX_DEVELOPER_QUOTA_RPM * 10) }),
+    ).toBe(MAX_DEVELOPER_QUOTA_RPM);
+    expect(
+      maxQuotaRpm({ DEVELOPER_QUOTA_MAX_RPM: String(Number.MAX_SAFE_INTEGER) }),
+    ).toBe(MAX_DEVELOPER_QUOTA_RPM);
   });
 });
 
