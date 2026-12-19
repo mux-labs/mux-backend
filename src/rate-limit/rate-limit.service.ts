@@ -119,6 +119,12 @@ export interface DeveloperQuotaWindowStore {
    * counted in the current window, including this one.
    */
   record(developerId: string, windowMs: number, now: number): Promise<number>;
+
+  /**
+   * Synchronous variant used by {@link RateLimitService.consume}, whose
+   * signature is fixed and therefore cannot await a store.
+   */
+  recordSync?(developerId: string, windowMs: number, now: number): number;
 }
 
 /**
@@ -139,6 +145,10 @@ export class InMemoryDeveloperQuotaWindowStore
     windowMs: number,
     now: number,
   ): Promise<number> {
+    return this.recordSync(developerId, windowMs, now);
+  }
+
+  recordSync(developerId: string, windowMs: number, now: number): number {
     const cutoff = now - windowMs;
     const existing = this.windows.get(developerId) ?? [];
     const pruned = existing.filter((ts) => ts > cutoff);
@@ -302,6 +312,58 @@ export class RateLimitService {
   }
 
   /**
+   * Whether per-developer quota enforcement is active for this deployment.
+   *
+   * Deny-by-default: only an explicit truthy `DEVELOPER_QUOTAS_ENABLED` turns
+   * enforcement on.
+   */
+  isQuotaEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+    return resolveDeveloperQuotaConfig(env).enabled;
+  }
+
+  /**
+   * Records one request for the server-resolved developer and returns the
+   * decision for the current window.
+   *
+   * The signature is intentionally fixed: `(developerId, env, now)` with the
+   * environment and clock defaulted, so callers cannot widen a quota by
+   * supplying their own config. An empty or unattributed developer id is
+   * refused rather than counted into a shared bucket.
+   */
+  consume(
+    developerId: string,
+    env: NodeJS.ProcessEnv = process.env,
+    now: number = Date.now(),
+  ): DeveloperQuotaDecision {
+    const config = resolveDeveloperQuotaConfig(env);
+    const resetAt = now + config.windowMs;
+
+    if (!config.enabled) {
+      return {
+        allowed: true,
+        remaining: config.limitRpm,
+        resetAt,
+        limitRpm: config.limitRpm,
+      };
+    }
+
+    if (!developerId) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetAt,
+        limitRpm: config.limitRpm,
+      };
+    }
+
+    const count = this.windows.recordSync(developerId, config.windowMs, now);
+    const allowed = count <= config.limitRpm;
+    const remaining = Math.max(config.limitRpm - count, 0);
+
+    return { allowed, remaining, resetAt, limitRpm: config.limitRpm };
+  }
+
+  /**
    * Returns the number of requests counted for `developerId` in the current
    * window, recording one request at `now`.
    *
@@ -341,6 +403,7 @@ export class RateLimitService {
         this.usageWindows.delete(oldest);
       }
     }
+  }
   }
 
   /**
