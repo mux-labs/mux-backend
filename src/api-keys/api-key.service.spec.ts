@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiKeyService } from './api-key.service';
-import { ApiKeyStatus } from './domain/api-key.model';
+import { ApiKeyErrorCode, ApiKeyStatus } from './domain/api-key.model';
 import { NetworkErrorCode } from '../common/network/network-mismatch';
 
 /**
@@ -169,6 +169,67 @@ describe('ApiKeyService', () => {
       const { service: gated } = buildGatedService(' TEST ');
       const context = await gated.validateApiKey('mux_test_offline');
       expect(context).toBeDefined();
+    });
+  });
+
+  describe('unauthorized helper', () => {
+    type UnauthorizedFn = (
+      code: ApiKeyErrorCode,
+      message: string,
+    ) => UnauthorizedException;
+
+    function getUnauthorized(): UnauthorizedFn {
+      const fn = (service as unknown as { unauthorized?: unknown }).unauthorized;
+      expect(typeof fn).toBe('function');
+      return (fn as UnauthorizedFn).bind(service);
+    }
+
+    it('keeps the (code: ApiKeyErrorCode, message: string) signature', () => {
+      const fn = (service as unknown as { unauthorized?: unknown }).unauthorized;
+      expect(typeof fn).toBe('function');
+      // Arity is pinned: widening the signature (extra params) fails here.
+      expect((fn as (...args: unknown[]) => unknown).length).toBe(2);
+    });
+
+    it('returns an UnauthorizedException carrying { code, message }', () => {
+      const unauthorized = getUnauthorized();
+
+      const error = unauthorized(
+        ApiKeyErrorCode.INVALID_FORMAT,
+        'Invalid API key format',
+      );
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect(error.getResponse()).toEqual({
+        code: ApiKeyErrorCode.INVALID_FORMAT,
+        message: 'Invalid API key format',
+      });
+    });
+
+    it('rejects empty input with INVALID_FORMAT via the guard', async () => {
+      await expect(service.validateApiKey('')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await expect(service.validateApiKey('')).rejects.toMatchObject({
+        response: {
+          code: ApiKeyErrorCode.INVALID_FORMAT,
+          message: 'Invalid API key format',
+        },
+      });
+    });
+
+    it('rejects unauthorized input with NOT_FOUND via the guard', async () => {
+      store.findUnique.mockResolvedValue(null);
+
+      await expect(service.validateApiKey('mux_unknown')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await expect(service.validateApiKey('mux_unknown')).rejects.toMatchObject({
+        response: {
+          code: ApiKeyErrorCode.NOT_FOUND,
+          message: 'Invalid API key',
+        },
+      });
     });
   });
 });
