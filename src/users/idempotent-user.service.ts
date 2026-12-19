@@ -232,6 +232,10 @@ export class IdempotentUserService {
     idempotencyKey: string,
     logMeta: Record<string, unknown>,
   ): Promise<FindOrCreateUserResult> {
+    // Guard: deny-by-default authorization and input validation.
+    this.enforceAuthorization(actorContext);
+    this.validateAuthId(authId);
+
     try {
       const newUser = await this.prisma.user.create({
         data: {
