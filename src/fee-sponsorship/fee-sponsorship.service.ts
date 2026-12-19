@@ -635,6 +635,12 @@ export class FeeSponsorshipService {
    * Convert a Prisma record to a domain model.
    */
   private toDomainModel(record: any): FeeSponsorshipBudget {
+    if (!record || typeof record !== 'object') {
+      throw new BadRequestException({
+        code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        message: 'Fee sponsorship budget record is required',
+      });
+    }
     return {
       id: record.id,
       walletId: record.walletId,
