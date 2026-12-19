@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import {
+  FeeSponsorshipBudget,
   FeeSponsorshipBudgetStatus,
   FeeSponsorshipNetwork,
   SponsorshipActor,
@@ -191,6 +192,58 @@ describe('FeeSponsorshipService.createBudget', () => {
       ServiceUnavailableException,
     );
     expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+  });
+
+  describe('signature and guard contract', () => {
+    it('keeps the createBudget(dto, actor) call shape and returns a budget', async () => {
+      // Compile-time pin: fails to type-check if the signature is widened or changed.
+      const createBudget: (
+        dto: CreateFeeSponsorshipBudgetDto,
+        actor: SponsorshipActor,
+      ) => Promise<FeeSponsorshipBudget> = service.createBudget.bind(service);
+
+      expect(createBudget.length).toBe(2);
+
+      const result = await createBudget(baseDto(), ownerActor);
+
+      expect(result).toMatchObject({
+        id: 'budget-1',
+        walletId,
+        sponsorId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+      });
+    });
+
+    it('rejects empty input with INVALID_INPUT', async () => {
+      const emptyDto = {} as CreateFeeSponsorshipBudgetDto;
+
+      await expect(
+        service.createBudget(emptyDto, ownerActor),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      });
+      expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unauthorized actor with NOT_AUTHORIZED', async () => {
+      const unauthorized: SponsorshipActor = {
+        subjectId: 'someone-else',
+        role: 'api-key',
+        correlationId: 'corr-3',
+      };
+
+      await expect(
+        service.createBudget(baseDto(), unauthorized),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
+        }),
+      });
+      expect(prisma.feeSponsorshipBudget.create).not.toHaveBeenCalled();
+    });
   });
 });
 
