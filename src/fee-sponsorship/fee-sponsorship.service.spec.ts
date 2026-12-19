@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   ServiceUnavailableException,
@@ -314,15 +315,22 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
  */
 describe('FeeSponsorshipService.findActiveBudget', () => {
   const walletId = 'wallet-1';
+  const sponsorId = 'sponsor-1';
 
   let prisma: any;
   let metrics: { incrementCounter: jest.Mock };
   let service: FeeSponsorshipService;
 
+  const ownerActor: SponsorshipActor = {
+    subjectId: sponsorId,
+    role: 'owner',
+    correlationId: 'corr-close',
+  };
+
   const storedBudget = (overrides: Record<string, unknown> = {}) => ({
     id: 'budget-1',
     walletId,
-    sponsorId: 'sponsor-1',
+    sponsorId,
     limitAmount: '1000000',
     remainingAmount: '1000000',
     assetCode: null,
@@ -340,7 +348,8 @@ describe('FeeSponsorshipService.findActiveBudget', () => {
   beforeEach(() => {
     prisma = {
       feeSponsorshipBudget: {
-        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
       },
     };
     metrics = { incrementCounter: jest.fn() };
@@ -351,6 +360,25 @@ describe('FeeSponsorshipService.findActiveBudget', () => {
     const fn = (service as any).findActiveBudget as (
       walletId: string,
       network: FeeSponsorshipNetwork,
+    ) => Promise<unknown>;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+
+    await fn(walletId, FeeSponsorshipNetwork.TESTNET);
+
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.feeSponsorshipBudget.findFirst).toHaveBeenCalledWith({
+      where: {
+        walletId,
+        network: FeeSponsorshipNetwork.TESTNET,
+        status: FeeSponsorshipBudgetStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+  });
+
+
     ) => Promise<unknown>;
 
     expect(typeof fn).toBe('function');
@@ -430,5 +458,136 @@ describe('FeeSponsorshipService.findActiveBudget', () => {
         deletedAt: null,
       },
     });
+  });
+
+  it('rejects an empty budget id with 404 BUDGET_NOT_FOUND', async () => {
+    await expect(service.closeBudget('', ownerActor)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: FeeSponsorshipErrorCode.BUDGET_NOT_FOUND,
+      }),
+    });
+    expect(prisma.feeSponsorshipBudget.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unauthorized actor with 403 NOT_AUTHORIZED', async () => {
+    prisma.feeSponsorshipBudget.findUnique.mockResolvedValue(storedBudget());
+
+    const stranger: SponsorshipActor = {
+      subjectId: 'someone-else',
+      role: 'owner',
+      correlationId: 'corr-close',
+    };
+
+    await expect(
+      service.closeBudget('budget-1', stranger),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
+      }),
+    });
+    expect(prisma.feeSponsorshipBudget.update).not.toHaveBeenCalled();
+  });
+
+  it('closes an active budget for the sponsor', async () => {
+    prisma.feeSponsorshipBudget.findUnique.mockResolvedValue(storedBudget());
+    prisma.feeSponsorshipBudget.update.mockResolvedValue(
+      storedBudget({
+        status: FeeSponsorshipBudgetStatus.CLOSED,
+        remainingAmount: '0',
+      }),
+    );
+
+    const result = await service.closeBudget('budget-1', ownerActor);
+
+    expect(result.status).toBe(FeeSponsorshipBudgetStatus.CLOSED);
+    expect(result.remainingAmount).toBe('0');
+  });
+});
+
+/**
+ * Regression tests for FeeSponsorshipService.validateCreateDto.
+ *
+ * These hold the private validateCreateDto signature and its guard:
+ * - validateCreateDto(dto: CreateFeeSponsorshipBudgetDto): void
+ * - Empty or unauthorized input fails with 400 INVALID_INPUT.
+ */
+describe('FeeSponsorshipService.validateCreateDto', () => {
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+
+  const validDto = (
+    overrides: Partial<CreateFeeSponsorshipBudgetDto> = {},
+  ): CreateFeeSponsorshipBudgetDto =>
+    ({
+      walletId: 'wallet-1',
+      sponsorId: 'sponsor-1',
+      limitAmount: '1000000',
+      network: FeeSponsorshipNetwork.TESTNET,
+      ...overrides,
+    }) as CreateFeeSponsorshipBudgetDto;
+
+  beforeEach(() => {
+    prisma = {
+      feeSponsorshipBudget: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+    };
+    metrics = { incrementCounter: jest.fn() };
+    service = new FeeSponsorshipService(prisma as any, metrics as any);
+  });
+
+  it('holds the validateCreateDto signature', () => {
+    const fn = (service as any).validateCreateDto as (
+      dto: CreateFeeSponsorshipBudgetDto,
+    ) => void;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('accepts a valid create DTO without throwing', () => {
+    expect(() => (service as any).validateCreateDto(validDto())).not.toThrow();
+  });
+
+  it('rejects an empty DTO with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto({} as CreateFeeSponsorshipBudgetDto),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      (service as any).validateCreateDto({} as CreateFeeSponsorshipBudgetDto),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
+
+  it('rejects an unauthorized (empty walletId) input with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto(validDto({ walletId: '' })),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
+
+  it('rejects a non-positive limitAmount with 400 INVALID_INPUT', () => {
+    expect(() =>
+      (service as any).validateCreateDto(validDto({ limitAmount: '0' })),
+    ).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        }),
+      }),
+    );
+  });
   });
 });

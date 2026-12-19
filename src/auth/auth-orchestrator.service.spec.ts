@@ -3,6 +3,7 @@ import { BadRequestException, Logger } from '@nestjs/common';
 
 import {
   AuthOrchestratorService,
+  AuthPayload,
   AuthPayloadValidator,
 } from './auth-orchestrator.service';
 
@@ -112,6 +113,33 @@ describe('AuthOrchestratorService', () => {
 
       const [, context] = warnSpy.mock.calls[0];
       expect(JSON.stringify(context)).toMatch(/error/i);
+
+      warnSpy.mockRestore();
+    });
+
+    it('keeps the validatePayload signature and rejects empty or unauthorized input', () => {
+      // Signature guard: fails if the parameter type is widened or narrowed.
+      const signature: (
+        payload: Partial<AuthPayload> | null | undefined,
+      ) => boolean = service.validatePayload.bind(service);
+      expect(typeof signature).toBe('function');
+
+      const warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      // Empty input: the `!payload || !payload.authId` guard must return false.
+      expect(signature(undefined)).toBe(false);
+      expect(signature(null)).toBe(false);
+      expect(signature({})).toBe(false);
+      expect(signature({ authId: '' })).toBe(false);
+
+      // Unauthorized input: an unknown provider must be rejected.
+      expect(
+        signature({ authId: 'auth-id-123', authProvider: 'not-a-real-provider' }),
+      ).toBe(false);
+
+      expect(warnSpy).toHaveBeenCalledWith('Missing authId in payload');
 
       warnSpy.mockRestore();
     });

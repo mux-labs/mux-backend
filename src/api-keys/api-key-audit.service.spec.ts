@@ -1,4 +1,8 @@
-import { ApiKeyAuditService, sameKey } from './api-key-audit.service';
+import {
+  ApiKeyAuditAction,
+  ApiKeyAuditService,
+  sameKey,
+} from './api-key-audit.service';
 
 describe('sameKey', () => {
   it('returns true when two events describe the same presented key', () => {
@@ -17,59 +21,80 @@ describe('sameKey', () => {
 
 describe('ApiKeyAuditService.recent', () => {
   const buildService = () => {
-    const prisma = {
-      apiKeyAuditEvent: {
-        findMany: jest.fn(),
-      },
-    };
-    const service = new ApiKeyAuditService(prisma as any);
-    return { service, prisma };
+    const metrics = { incrementCounter: jest.fn() };
+    const service = new ApiKeyAuditService(metrics as any);
+    return { service, metrics };
   };
 
-  it('returns most recent events with newest last', async () => {
-    const { service, prisma } = buildService();
-    const events = [
-      { id: '3', createdAt: new Date('2024-01-03T00:00:00Z') },
-      { id: '2', createdAt: new Date('2024-01-02T00:00:00Z') },
-      { id: '1', createdAt: new Date('2024-01-01T00:00:00Z') },
-    ];
-    prisma.apiKeyAuditEvent.findMany.mockResolvedValue(events);
+  const recordEvents = (service: ApiKeyAuditService, count: number) => {
+    for (let i = 0; i < count; i += 1) {
+      service.record({
+        action: ApiKeyAuditAction.VALIDATED,
+        fingerprint: `fp-${i}`,
+        correlationId: `corr-${i}`,
+        at: `2026-01-01T00:00:0${i}.000Z`,
+      });
+    }
+  };
 
-    const result = await service.recent('key-1', 3);
+  it('keeps the recent(limit = 50): ApiKeyAuditEvent[] signature', () => {
+    const { service } = buildService();
 
-    expect(result).toEqual(events);
-    expect(result[result.length - 1]).toEqual(events[events.length - 1]);
+    expect(service.recent.length).toBe(0);
+    expect(service.recent()).toEqual([]);
+    expect(service.recent(1)).toEqual([]);
   });
 
-  it('bounds the result by the limit argument', async () => {
-    const { service, prisma } = buildService();
-    prisma.apiKeyAuditEvent.findMany.mockResolvedValue([]);
+  it('returns most recent events with newest last', () => {
+    const { service } = buildService();
+    recordEvents(service, 3);
 
-    await service.recent('key-1', 5);
+    const result = service.recent(3);
 
-    expect(prisma.apiKeyAuditEvent.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: 5 }),
-    );
+    expect(result.map((event) => event.fingerprint)).toEqual([
+      'fp-0',
+      'fp-1',
+      'fp-2',
+    ]);
+    expect(result[result.length - 1].fingerprint).toBe('fp-2');
   });
 
-  it('returns an empty list for a zero limit without throwing', async () => {
-    const { service, prisma } = buildService();
+  it('defaults the limit to 50', () => {
+    const { service } = buildService();
+    recordEvents(service, 60);
 
-    await expect(service.recent('key-1', 0)).resolves.toEqual([]);
-    expect(prisma.apiKeyAuditEvent.findMany).not.toHaveBeenCalled();
+    const result = service.recent();
+
+    expect(result).toHaveLength(50);
+    expect(result[0].fingerprint).toBe('fp-10');
+    expect(result[result.length - 1].fingerprint).toBe('fp-59');
   });
 
-  it('returns an empty list for a negative limit without throwing', async () => {
-    const { service, prisma } = buildService();
+  it('bounds the result by the limit argument', () => {
+    const { service } = buildService();
+    recordEvents(service, 10);
 
-    await expect(service.recent('key-1', -1)).resolves.toEqual([]);
-    expect(prisma.apiKeyAuditEvent.findMany).not.toHaveBeenCalled();
+    expect(service.recent(5)).toHaveLength(5);
   });
 
-  it('returns an empty list for a non-integer limit without throwing', async () => {
-    const { service, prisma } = buildService();
+  it('returns an empty list for a zero limit without throwing', () => {
+    const { service } = buildService();
+    recordEvents(service, 3);
 
-    await expect(service.recent('key-1', 1.5)).resolves.toEqual([]);
-    expect(prisma.apiKeyAuditEvent.findMany).not.toHaveBeenCalled();
+    expect(service.recent(0)).toEqual([]);
+  });
+
+  it('returns an empty list for a negative limit without throwing', () => {
+    const { service } = buildService();
+    recordEvents(service, 3);
+
+    expect(service.recent(-1)).toEqual([]);
+  });
+
+  it('returns an empty list for a non-integer limit without throwing', () => {
+    const { service } = buildService();
+    recordEvents(service, 3);
+
+    expect(service.recent(1.5)).toEqual([]);
   });
 });
