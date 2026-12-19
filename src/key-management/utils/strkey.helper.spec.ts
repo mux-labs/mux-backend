@@ -116,6 +116,27 @@ describe('StrKeyHelper', () => {
         /STRKEY_INVALID_LENGTH/,
       );
     });
+
+    it('keeps the (buffer: Buffer) => string signature', () => {
+      const encodePreAuthTx: (buffer: Buffer) => string =
+        helper.encodePreAuthTx.bind(helper);
+
+      expect(typeof encodePreAuthTx).toBe('function');
+      expect(encodePreAuthTx.length).toBe(1);
+      expect(encodePreAuthTx(Buffer.alloc(32))).toEqual(expect.any(String));
+    });
+
+    it('throws STRKEY_INVALID_LENGTH for an empty buffer', () => {
+      expect(() => helper.encodePreAuthTx(Buffer.alloc(0))).toThrow(
+        /STRKEY_INVALID_LENGTH/,
+      );
+    });
+
+    it('throws STRKEY_INVALID_INPUT_TYPE for unauthorized input', () => {
+      expect(() => helper.encodePreAuthTx('unauthorized' as any)).toThrow(
+        /STRKEY_INVALID_INPUT_TYPE/,
+      );
+    });
   });
 
   // -----------------------------------------------------------------------
@@ -270,6 +291,27 @@ describe('StrKeyHelper', () => {
       const encoded = helper.encodeEd25519PublicKey(buffer);
 
       expect(() => helper.decodePreAuthTx(encoded)).toThrow(
+        /STRKEY_INVALID_PREFIX/,
+      );
+    });
+
+    it('holds the (encoded: string) => Buffer signature', () => {
+      const decode: (encoded: string) => Buffer =
+        StrKeyHelper.prototype.decodePreAuthTx;
+
+      expect(typeof decode).toBe('function');
+      expect(decode.length).toBe(1);
+      expect(StrKeyHelper.prototype.decodePreAuthTx).toBe(decode);
+    });
+
+    it('throws STRKEY_INVALID_PREFIX for empty input', () => {
+      expect(() => helper.decodePreAuthTx('')).toThrow(
+        /STRKEY_INVALID_PREFIX/,
+      );
+    });
+
+    it('throws STRKEY_INVALID_PREFIX for unauthorized input', () => {
+      expect(() => helper.decodePreAuthTx('G'.repeat(56))).toThrow(
         /STRKEY_INVALID_PREFIX/,
       );
     });
