@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { FeeSponsorshipController } from './fee-sponsorship.controller';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import { FeeSponsorshipErrorCode } from './fee-sponsorship-error-codes';
+import { FeeSponsorshipBudgetResponse } from './dto/fee-sponsorship-budget-response.dto';
 
 describe('FeeSponsorshipController.extractActor', () => {
   let controller: FeeSponsorshipController;
@@ -74,5 +75,90 @@ describe('FeeSponsorshipController.extractActor', () => {
 
     expect(() => extractActor(emptyReq)).toThrow(UnauthorizedException);
     expect(() => extractActor(nonStringReq)).toThrow(UnauthorizedException);
+  });
+});
+
+describe('FeeSponsorshipController.getBudget', () => {
+  let controller: FeeSponsorshipController;
+  let getBudgetService: jest.Mock;
+
+  const budget = {
+    id: 'budget-1',
+    walletId: 'wallet-1',
+    sponsorId: 'dev-123',
+    limitAmount: '1000000',
+    remainingAmount: '1000000',
+    assetCode: null,
+    assetIssuer: null,
+    network: 'TESTNET',
+    status: 'ACTIVE',
+    note: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+    deletedAt: null,
+  };
+
+  beforeEach(() => {
+    getBudgetService = jest.fn().mockResolvedValue(budget);
+    const service = {
+      getBudget: getBudgetService,
+    } as unknown as FeeSponsorshipService;
+    controller = new FeeSponsorshipController(service);
+  });
+
+  it('keeps the (id, idempotencyKey, req) signature and returns the mapped budget', async () => {
+    // Compile-time guard: the parameter list and return type must not widen.
+    const getBudget: (
+      id: string,
+      idempotencyKey: string | undefined,
+      req: Request,
+    ) => Promise<FeeSponsorshipBudgetResponse> =
+      controller.getBudget.bind(controller);
+    expect(getBudget).toBeDefined();
+    expect(controller.getBudget.length).toBe(3);
+
+    const req = {
+      apiKeyContext: { developerId: 'dev-123' },
+    } as unknown as Request;
+
+    const result = await controller.getBudget('budget-1', 'idem-1', req);
+
+    expect(getBudgetService).toHaveBeenCalledTimes(1);
+    expect(getBudgetService).toHaveBeenCalledWith('budget-1', {
+      subjectId: 'dev-123',
+      role: 'owner',
+      correlationId: 'idem-1',
+    });
+    expect(result).toEqual(
+      expect.objectContaining({ id: 'budget-1', walletId: 'wallet-1' }),
+    );
+  });
+
+  it('rejects unauthorized input before calling the service', async () => {
+    const req = {} as unknown as Request;
+
+    await expect(
+      controller.getBudget('budget-1', undefined, req),
+    ).rejects.toThrow(UnauthorizedException);
+    try {
+      await controller.getBudget('budget-1', undefined, req);
+    } catch (err) {
+      const response = (err as UnauthorizedException).getResponse() as {
+        code: string;
+      };
+      expect(response.code).toBe(FeeSponsorshipErrorCode.UNATTRIBUTED_ACTOR);
+    }
+    expect(getBudgetService).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty id with the unattributed-actor guard intact', async () => {
+    const req = {
+      apiKeyContext: { developerId: '' },
+    } as unknown as Request;
+
+    await expect(controller.getBudget('', undefined, req)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(getBudgetService).not.toHaveBeenCalled();
   });
 });
