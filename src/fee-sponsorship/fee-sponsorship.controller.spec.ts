@@ -5,6 +5,7 @@ import { FeeSponsorshipController } from './fee-sponsorship.controller';
 import { FeeSponsorshipService } from './fee-sponsorship.service';
 import { FeeSponsorshipErrorCode } from './fee-sponsorship-error-codes';
 import { ApiKeyGuard } from '../api-keys/api-key.guard';
+import type { SponsorshipActor } from './domain/fee-sponsorship-budget.model';
 import { CreateFeeSponsorshipBudgetDto } from './dto/create-fee-sponsorship-budget.dto';
 import { FeeSponsorshipBudgetResponse } from './dto/fee-sponsorship-budget-response.dto';
 
@@ -19,15 +20,27 @@ describe('FeeSponsorshipController.extractActor', () => {
   const extractActor = (
     req: Partial<Request>,
     idempotencyKey?: string,
-  ) =>
+  ): SponsorshipActor =>
     (
       controller as unknown as {
         extractActor: (
           req: Request,
           idempotencyKey?: string,
-        ) => { subjectId: string; role: string; correlationId?: string };
+        ) => SponsorshipActor;
       }
     ).extractActor(req as Request, idempotencyKey);
+
+  it('holds the extractActor signature (req, idempotencyKey?) => SponsorshipActor', () => {
+    const fn = (
+      controller as unknown as {
+        extractActor: (req: Request, idempotencyKey?: string) => SponsorshipActor;
+      }
+    ).extractActor;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+    expect(fn.constructor.name).toBe('Function');
+  });
 
   it('derives the actor subject from the authenticated API key developer', () => {
     const req = {
@@ -78,6 +91,105 @@ describe('FeeSponsorshipController.extractActor', () => {
 
     expect(() => extractActor(emptyReq)).toThrow(UnauthorizedException);
     expect(() => extractActor(nonStringReq)).toThrow(UnauthorizedException);
+  });
+
+  it('returns the full SponsorshipActor value for an authorized request', () => {
+    const req = {
+      apiKeyContext: { developerId: 'dev-123' },
+    } as unknown as Partial<Request>;
+
+    expect(extractActor(req, 'idem-9')).toEqual({
+      subjectId: 'dev-123',
+      role: 'owner',
+      correlationId: 'idem-9',
+    });
+  });
+
+  it('throws UNATTRIBUTED_ACTOR for empty or unauthorized input', () => {
+    const unauthorizedReq = {
+      apiKeyContext: { developerId: '' },
+    } as unknown as Partial<Request>;
+
+    expect(() => extractActor(unauthorizedReq)).toThrow(UnauthorizedException);
+    try {
+      extractActor(unauthorizedReq);
+    } catch (err) {
+      const response = (err as UnauthorizedException).getResponse() as {
+        code: string;
+        message: string;
+      };
+      expect(response.code).toBe(FeeSponsorshipErrorCode.UNATTRIBUTED_ACTOR);
+      expect(response.message).toBe(
+        'Request is not attributable to an authenticated developer',
+      );
+    }
+  });
+});
+
+describe('FeeSponsorshipController.toResponse', () => {
+  let controller: FeeSponsorshipController;
+
+  beforeEach(() => {
+    const service = {} as unknown as FeeSponsorshipService;
+    controller = new FeeSponsorshipController(service);
+  });
+
+  const toResponse = (budget: any): FeeSponsorshipBudgetResponse =>
+    (
+      controller as unknown as {
+        toResponse: (budget: any) => FeeSponsorshipBudgetResponse;
+      }
+    ).toResponse(budget);
+
+  it('holds the toResponse signature (budget: any) => FeeSponsorshipBudgetResponse', () => {
+    const fn = (
+      controller as unknown as {
+        toResponse: (budget: any) => FeeSponsorshipBudgetResponse;
+      }
+    ).toResponse;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+    expect(fn.constructor.name).toBe('Function');
+  });
+
+  it('maps a budget to the response DTO shape', () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const updatedAt = new Date('2026-01-02T00:00:00.000Z');
+    const budget = {
+      id: 'budget-1',
+      walletId: 'wallet-1',
+      sponsorId: 'sponsor-1',
+      limitAmount: '1000',
+      remainingAmount: '500',
+      assetCode: 'XLM',
+      assetIssuer: null,
+      network: 'testnet',
+      status: 'active',
+      note: 'note',
+      createdAt,
+      updatedAt,
+    };
+
+    expect(toResponse(budget)).toEqual({
+      id: 'budget-1',
+      walletId: 'wallet-1',
+      sponsorId: 'sponsor-1',
+      limitAmount: '1000',
+      remainingAmount: '500',
+      assetCode: 'XLM',
+      assetIssuer: null,
+      network: 'testnet',
+      status: 'active',
+      note: 'note',
+      createdAt,
+      updatedAt,
+    });
+  });
+
+  it('throws for empty or unauthorized input', () => {
+    expect(() => toResponse(undefined)).toThrow(TypeError);
+    expect(() => toResponse(null)).toThrow(TypeError);
   });
 });
 
