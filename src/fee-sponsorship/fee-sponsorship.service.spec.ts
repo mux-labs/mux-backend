@@ -301,3 +301,107 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
     ).toThrow(ForbiddenException);
   });
 });
+
+/**
+ * Regression tests for FeeSponsorshipService.closeBudget.
+ *
+ * These hold the closeBudget signature and its deny-by-default guard:
+ * - closeBudget(budgetId: string, actor: SponsorshipActor)
+ * - Missing budgets fail with 404 BUDGET_NOT_FOUND.
+ * - Unauthorized actors fail with 403 NOT_AUTHORIZED.
+ */
+describe('FeeSponsorshipService.closeBudget', () => {
+  const walletId = 'wallet-1';
+  const sponsorId = 'sponsor-1';
+
+  let prisma: any;
+  let metrics: { incrementCounter: jest.Mock };
+  let service: FeeSponsorshipService;
+
+  const ownerActor: SponsorshipActor = {
+    subjectId: sponsorId,
+    role: 'owner',
+    correlationId: 'corr-close',
+  };
+
+  const storedBudget = (overrides: Record<string, unknown> = {}) => ({
+    id: 'budget-1',
+    walletId,
+    sponsorId,
+    limitAmount: '1000000',
+    remainingAmount: '1000000',
+    assetCode: null,
+    assetIssuer: null,
+    network: FeeSponsorshipNetwork.TESTNET,
+    status: FeeSponsorshipBudgetStatus.ACTIVE,
+    note: null,
+    createdAt: new Date('2024-01-01T00:00:00Z'),
+    updatedAt: new Date('2024-01-01T00:00:00Z'),
+    deletedAt: null,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    prisma = {
+      feeSponsorshipBudget: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
+      },
+    };
+    metrics = { incrementCounter: jest.fn() };
+    service = new FeeSponsorshipService(prisma as any, metrics as any);
+  });
+
+  it('holds the closeBudget signature', () => {
+    const fn = service.closeBudget as (
+      budgetId: string,
+      actor: SponsorshipActor,
+    ) => Promise<unknown>;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+  });
+
+  it('rejects an empty budget id with 404 BUDGET_NOT_FOUND', async () => {
+    await expect(service.closeBudget('', ownerActor)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: FeeSponsorshipErrorCode.BUDGET_NOT_FOUND,
+      }),
+    });
+    expect(prisma.feeSponsorshipBudget.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unauthorized actor with 403 NOT_AUTHORIZED', async () => {
+    prisma.feeSponsorshipBudget.findUnique.mockResolvedValue(storedBudget());
+
+    const stranger: SponsorshipActor = {
+      subjectId: 'someone-else',
+      role: 'owner',
+      correlationId: 'corr-close',
+    };
+
+    await expect(
+      service.closeBudget('budget-1', stranger),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: FeeSponsorshipErrorCode.NOT_AUTHORIZED,
+      }),
+    });
+    expect(prisma.feeSponsorshipBudget.update).not.toHaveBeenCalled();
+  });
+
+  it('closes an active budget for the sponsor', async () => {
+    prisma.feeSponsorshipBudget.findUnique.mockResolvedValue(storedBudget());
+    prisma.feeSponsorshipBudget.update.mockResolvedValue(
+      storedBudget({
+        status: FeeSponsorshipBudgetStatus.CLOSED,
+        remainingAmount: '0',
+      }),
+    );
+
+    const result = await service.closeBudget('budget-1', ownerActor);
+
+    expect(result.status).toBe(FeeSponsorshipBudgetStatus.CLOSED);
+    expect(result.remainingAmount).toBe('0');
+  });
+});
