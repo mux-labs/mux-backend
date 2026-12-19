@@ -1,6 +1,8 @@
+import { ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { BalanceIndexerService } from './balance-indexer.service';
+import { BalanceIndexerErrorCode } from './balance-indexer.error-codes';
 
 describe('BalanceIndexerService.assertWritesEnabled', () => {
   const buildService = async (writesEnabled: string | undefined) => {
@@ -77,6 +79,107 @@ describe('BalanceIndexerService.authorizationDenied', () => {
     expect(() => {
       throw envelope;
     }).toThrow();
+  });
+});
+
+describe('BalanceIndexerService.authorizationDenied signature', () => {
+  const buildService = async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        BalanceIndexerService,
+        {
+          provide: ConfigService,
+          useValue: {
+            get: jest.fn(() => undefined),
+          },
+        },
+      ],
+    }).compile();
+
+    return module.get<BalanceIndexerService>(BalanceIndexerService);
+  };
+
+  const callAuthorizationDenied = (
+    service: BalanceIndexerService,
+    ...args: unknown[]
+  ): unknown =>
+    (
+      service as unknown as {
+        authorizationDenied(...a: unknown[]): unknown;
+      }
+    ).authorizationDenied(...args);
+
+  it('keeps the (actor, code, message, walletId?) call shape', async () => {
+    const service = await buildService();
+
+    expect(
+      (service as unknown as { authorizationDenied: unknown })
+        .authorizationDenied,
+    ).toBeInstanceOf(Function);
+    expect(
+      (
+        service as unknown as { authorizationDenied: { length: number } }
+      ).authorizationDenied.length,
+    ).toBe(3);
+
+    const denied = callAuthorizationDenied(
+      service,
+      undefined,
+      BalanceIndexerErrorCode.NOT_AUTHORIZED,
+      'Caller is not authorized for this balance operation',
+      'wallet-123',
+    );
+
+    expect(denied).toBeInstanceOf(ForbiddenException);
+    expect((denied as ForbiddenException).getResponse()).toEqual({
+      code: BalanceIndexerErrorCode.NOT_AUTHORIZED,
+      message: 'Caller is not authorized for this balance operation',
+    });
+  });
+
+  it('denies an empty/unauthorized actor with a ForbiddenException', async () => {
+    const service = await buildService();
+
+    const denied = callAuthorizationDenied(
+      service,
+      undefined,
+      BalanceIndexerErrorCode.NOT_AUTHORIZED,
+      'Caller is not authorized for this balance operation',
+    );
+
+    expect(denied).toBeInstanceOf(ForbiddenException);
+    expect((denied as ForbiddenException).getStatus()).toBe(403);
+    expect((denied as ForbiddenException).getResponse()).toEqual({
+      code: BalanceIndexerErrorCode.NOT_AUTHORIZED,
+      message: 'Caller is not authorized for this balance operation',
+    });
+  });
+
+  it('records the denial metric and logs the denial', async () => {
+    const service = await buildService();
+    const metrics = (
+      service as unknown as {
+        metrics: { incrementCounter: jest.Mock };
+      }
+    ).metrics;
+    const logger = (
+      service as unknown as { logger: { warn: jest.Mock } }
+    ).logger;
+    const incrementSpy = jest.spyOn(metrics, 'incrementCounter');
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    callAuthorizationDenied(
+      service,
+      undefined,
+      BalanceIndexerErrorCode.NOT_AUTHORIZED,
+      'Caller is not authorized for this balance operation',
+      'wallet-123',
+    );
+
+    expect(incrementSpy).toHaveBeenCalledWith('balance_authz_denied');
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('balances.authz denied'),
+    );
   });
 });
 
