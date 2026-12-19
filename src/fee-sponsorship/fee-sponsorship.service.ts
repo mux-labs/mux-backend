@@ -689,12 +689,15 @@ export class FeeSponsorshipService {
    * The only unique key on this model besides the uuid primary key is the
    * partial index on ACTIVE (walletId, network) rows.
    */
-  private isUniqueConstraintError(err: unknown): boolean {
+  private isActiveBudgetUniqueViolation(err: unknown): boolean {
     return (
       err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
     );
   }
-
+    return (
+      err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+    );
+  }
   private isActiveBudgetUniqueViolation(err: unknown): boolean {
     return (
       err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
@@ -705,6 +708,9 @@ export class FeeSponsorshipService {
    * Detect dependency/connectivity failures so writes can fail closed.
    */
   private isDependencyError(err: unknown): boolean {
+    if (err === null || err === undefined) {
+      return false;
+    }
     if (err instanceof Prisma.PrismaClientInitializationError) {
       return true;
     }
