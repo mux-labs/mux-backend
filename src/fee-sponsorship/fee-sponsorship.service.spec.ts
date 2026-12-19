@@ -301,3 +301,46 @@ describe('FeeSponsorshipService.enforceAuthorization', () => {
     ).toThrow(ForbiddenException);
   });
 });
+
+/**
+ * Regression tests for FeeSponsorshipService.redactSponsorId.
+ *
+ * These pin the private helper's call shape and its guard:
+ * - Signature stays `private redactSponsorId(sponsorId: string): string`.
+ * - Empty or too-short (unauthorized) input returns the `***` placeholder.
+ * - Longer ids keep only a short prefix and suffix.
+ */
+describe('FeeSponsorshipService.redactSponsorId', () => {
+  let service: FeeSponsorshipService;
+
+  beforeEach(() => {
+    service = new FeeSponsorshipService({} as any, {} as any);
+  });
+
+  const redactSponsorId = (sponsorId: string): string =>
+    (service as any).redactSponsorId(sponsorId);
+
+  it('holds the redactSponsorId signature', () => {
+    const fn = (service as any).redactSponsorId as (
+      sponsorId: string,
+    ) => string;
+
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('returns *** for empty input', () => {
+    expect(redactSponsorId('')).toBe('***');
+  });
+
+  it('returns *** for short or unauthorized input', () => {
+    expect(redactSponsorId('short')).toBe('***');
+    expect(redactSponsorId('0123456789')).toBe('***');
+  });
+
+  it('redacts a long sponsor id to a short prefix and suffix', () => {
+    expect(redactSponsorId('GABCDEFGHIJKLMNOPQRSTUVWXYZ234567')).toBe(
+      'GABCDE…4567',
+    );
+  });
+});
