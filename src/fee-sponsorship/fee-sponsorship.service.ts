@@ -254,6 +254,9 @@ export class FeeSponsorshipService {
       });
     }
 
+    // Validate the amount fields of the update DTO when provided
+    this.validateUpdateDto(dto);
+
     // Invariant: remainingAmount <= limitAmount on the effective (merged) budget
     if (dto.limitAmount !== undefined || dto.remainingAmount !== undefined) {
       const effectiveLimit = this.parseAmount(

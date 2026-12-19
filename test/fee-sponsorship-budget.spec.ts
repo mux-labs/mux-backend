@@ -287,6 +287,104 @@ describe('FeeSponsorshipService', () => {
     });
   });
 
+  describe('validateUpdateDto', () => {
+    type ValidateUpdateDto = (dto: UpdateFeeSponsorshipBudgetDto) => void;
+
+    const validateUpdateDto = (dto: UpdateFeeSponsorshipBudgetDto): void =>
+      (
+        service as unknown as {
+          validateUpdateDto: ValidateUpdateDto;
+        }
+      ).validateUpdateDto(dto);
+
+    it('keeps the private (dto) => void signature', () => {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        FeeSponsorshipService.prototype,
+        'validateUpdateDto',
+      );
+
+      expect(descriptor).toBeDefined();
+      expect(typeof descriptor?.value).toBe('function');
+      expect(descriptor?.value.length).toBe(1);
+    });
+
+    it('accepts an empty update DTO and returns undefined', () => {
+      expect(validateUpdateDto({})).toBeUndefined();
+    });
+
+    it('accepts valid amount fields and returns undefined', () => {
+      expect(
+        validateUpdateDto({ limitAmount: '2000000', remainingAmount: '1000000' }),
+      ).toBeUndefined();
+    });
+
+    it('rejects a non-positive limitAmount with INVALID_INPUT', () => {
+      let thrown: unknown;
+      try {
+        validateUpdateDto({ limitAmount: '0' });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(BadRequestException);
+      expect((thrown as BadRequestException).getResponse()).toEqual({
+        code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        message: 'limitAmount must be a positive integer string in stroops',
+      });
+    });
+
+    it('rejects a non-positive remainingAmount with INVALID_INPUT', () => {
+      let thrown: unknown;
+      try {
+        validateUpdateDto({ remainingAmount: '-5' });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(BadRequestException);
+      expect((thrown as BadRequestException).getResponse()).toEqual({
+        code: FeeSponsorshipErrorCode.INVALID_INPUT,
+        message: 'remainingAmount must be a positive integer string in stroops',
+      });
+    });
+
+    it('is invoked by updateBudget with the update DTO', async () => {
+      (mockPrisma.feeSponsorshipBudget!.findUnique as jest.Mock).mockResolvedValue(mockBudgetRecord);
+      const spy = jest.spyOn(
+        service as unknown as { validateUpdateDto: ValidateUpdateDto },
+        'validateUpdateDto',
+      );
+
+      const dto: UpdateFeeSponsorshipBudgetDto = { limitAmount: '0' };
+      await expect(
+        service.updateBudget('budget-1', dto, mockActor),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(dto);
+    });
+
+    it('rejects an unauthorized actor before validating the DTO', async () => {
+      (mockPrisma.feeSponsorshipBudget!.findUnique as jest.Mock).mockResolvedValue(mockBudgetRecord);
+      const spy = jest.spyOn(
+        service as unknown as { validateUpdateDto: ValidateUpdateDto },
+        'validateUpdateDto',
+      );
+
+      const unauthorizedActor = {
+        subjectId: 'attacker',
+        role: 'owner' as const,
+        correlationId: 'corr-unauthorized',
+      };
+
+      await expect(
+        service.updateBudget('budget-1', { limitAmount: '0' }, unauthorizedActor),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('closeBudget', () => {
     it('should close an active budget', async () => {
       (mockPrisma.feeSponsorshipBudget!.findUnique as jest.Mock).mockResolvedValue(mockBudgetRecord);
