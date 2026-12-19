@@ -109,5 +109,20 @@ describe('UsersService', () => {
 
       expect(idempotentUserService.findUserByAuthId).not.toHaveBeenCalled();
     });
+
+    it('keeps the single-parameter signature async findUserByAuthId(authId: string)', () => {
+      expect(UsersService.prototype.findUserByAuthId).toHaveLength(1);
+      expect(
+        UsersService.prototype.findUserByAuthId.constructor.name,
+      ).toBe('AsyncFunction');
+    });
+
+    it('rejects with the guard message for whitespace-only authId', async () => {
+      await expect(service.findUserByAuthId('   ')).rejects.toThrow(
+        'authId must be a non-empty string',
+      );
+
+      expect(idempotentUserService.findUserByAuthId).not.toHaveBeenCalled();
+    });
   });
 });
