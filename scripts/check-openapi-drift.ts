@@ -94,7 +94,7 @@ export function collectOperations(doc: Record<string, unknown>): Set<string> {
   return ops;
 }
 
-async function checkDrift() {
+export async function checkDrift() {
   const committedPath = resolve(__dirname, '../openapi.json');
 
   if (!existsSync(committedPath)) {
