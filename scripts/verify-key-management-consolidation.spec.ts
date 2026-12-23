@@ -1,13 +1,14 @@
 /**
- * Focused tests for the key-management consolidation verifier (#918, #1518, #1519).
+ * Focused tests for the key-management consolidation verifier (#918, #1518, #1519, #1523).
  *
- * These tests pin the public contract of `checkResponseRedaction` and
- * `checkRequiredDocs` so that a change to their signatures or guard behaviour
- * fails CI.
+ * These tests pin the public contract of `checkResponseRedaction`,
+ * `checkRequiredDocs`, and `walk` so that a change to their signatures or
+ * guard behaviour fails CI.
  */
 import {
   checkRequiredDocs,
   checkResponseRedaction,
+  walk,
   type FileMap,
   type VerificationResult,
 } from './verify-key-management-consolidation';
@@ -70,5 +71,21 @@ describe('checkRequiredDocs', () => {
     expect(result.status).toBe('fail');
     expect(result.severity).toBe('error');
     expect(result.locations).toEqual([]);
+  });
+});
+
+describe('walk', () => {
+  it('accepts (rootAbsolute: string, relativeDir: string) and returns string[]', () => {
+    const rootAbsolute: string = '/tmp/does-not-exist';
+    const relativeDir: string = '';
+    const result: string[] = walk(rootAbsolute, relativeDir);
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('returns an empty array for an empty or unauthorized input', () => {
+    const result = walk('/tmp/does-not-exist', '');
+
+    expect(result).toEqual([]);
   });
 });
