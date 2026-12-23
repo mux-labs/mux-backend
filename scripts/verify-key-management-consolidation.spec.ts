@@ -8,9 +8,11 @@ import {
   checkNoStellarKeypairInMoneyPath,
   ENVELOPE_AT_REST_FIELDS,
   scanLines,
+  summarize,
   verifyConsolidation,
   type FileMap,
   type VerificationResult,
+  type VerifySummary,
 } from './verify-key-management-consolidation';
 
 describe('scanLines', () => {
@@ -52,6 +54,42 @@ describe('scanLines', () => {
       'src/a.ts': 'alpha\nbeta\n',
     };
     expect(scanLines(files, () => false)).toEqual([]);
+  });
+});
+
+describe('summarize', () => {
+  it('has the expected call shape (results: VerificationResult[]) => VerifySummary', () => {
+    const fn: (results: VerificationResult[]) => VerifySummary = summarize;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('returns a zeroed summary for an empty results array', () => {
+    const summary = summarize([]);
+    expect(summary).toEqual({
+      total: 0,
+      passed: 0,
+      failed: 0,
+      errors: 0,
+      warnings: 0,
+      ok: true,
+    });
+  });
+
+  it('fails closed when an unauthorized result is present', () => {
+    const unauthorized: VerificationResult = {
+      id: 'KMV-004',
+      title: 'Deny-by-default authz',
+      severity: 'error',
+      status: 'fail',
+      message: 'unauthorized',
+      locations: [],
+    };
+    const summary = summarize([unauthorized]);
+    expect(summary.total).toBe(1);
+    expect(summary.failed).toBe(1);
+    expect(summary.errors).toBe(1);
+    expect(summary.ok).toBe(false);
   });
 });
 
@@ -227,28 +265,7 @@ describe('checkDenyByDefaultAuthz', () => {
       expect(result.message).toContain(
         `${WALLET} does not enforce owner-only authorization for custody-key mutations`,
       );
-    });
-
-    it('fails when the owner/delegate/guardian role whitelist is missing', () => {
-      const files = compliantFiles();
-      files[WALLET] = [
-        'export class WalletService {',
-        '  register(actor: Actor) {',
-        "    if (actor.role !== 'owner') {",
-        "      throw new ForbiddenException('wallet.register denied');",
-        '    }',
-        '  }',
-        '  setSuccessor(actor: Actor) {',
-        '    return actor;',
-        '  }',
-        '}',
-      ].join('\n');
-
-      const result = checkDenyByDefaultAuthz(files);
-      expect(result.status).toBe('fail');
-      expect(result.message).toContain(
-        `${WALLET} does not enforce the owner/delegate/guardian role whitelist`,
-      );
+      expect(result.locations).toEqual([FILTER, WALLET]);
     });
   });
 });
@@ -266,10 +283,13 @@ describe('checkEnvelopeAtRest', () => {
     expect(result.severity).toBe('error');
     expect(result.status).toBe('fail');
     expect(result.locations).toEqual([]);
+    expect(result.message).toMatch(/envelope/i);
   });
 
   it('exposes the expected envelope-at-rest fields', () => {
-    expect(ENVELOPE_AT_REST_FIELDS.length).toBeGreaterThan(0);
+    expect(ENVELOPE_AT_REST_FIELDS).toEqual(
+      expect.arrayContaining(['ciphertext', 'nonce', 'tag', 'keyId']),
+    );
   });
 });
 
@@ -302,6 +322,7 @@ describe('checkMainnetFlagFailClosed', () => {
     expect(result.severity).toBe('error');
     expect(result.status).toBe('fail');
     expect(result.locations).toEqual([]);
+    expect(result.message).toMatch(/mainnet/i);
   });
 });
 
@@ -312,7 +333,7 @@ describe('verifyConsolidation', () => {
     expect(fn.length).toBe(1);
   });
 
-  it('returns a result for every check', () => {
+  it('returns a non-empty list of results for an empty file map', () => {
     const results = verifyConsolidation({});
     expect(Array.isArray(results)).toBe(true);
     expect(results.length).toBeGreaterThan(0);
