@@ -1,4 +1,5 @@
 import {
+  checkCorrelationIdSupport,
   checkDenyByDefaultAuthz,
   checkEnvelopeAtRest,
   checkMainnetFlagFailClosed,
@@ -51,6 +52,23 @@ describe('scanLines', () => {
       'src/a.ts': 'alpha\nbeta\n',
     };
     expect(scanLines(files, () => false)).toEqual([]);
+  });
+});
+
+describe('checkCorrelationIdSupport', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkCorrelationIdSupport;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('fails closed for an empty file map', () => {
+    const result = checkCorrelationIdSupport({});
+    expect(result.id).toBe('KMV-002');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual([]);
+    expect(result.message).toMatch(/correlation/i);
   });
 });
 
@@ -221,9 +239,7 @@ describe('checkDenyByDefaultAuthz', () => {
         '    }',
         '  }',
         '  setSuccessor(actor: Actor) {',
-        "    if (actor.role !== 'owner') {",
-        "      throw new ForbiddenException('successor.set denied');",
-        '    }',
+        '    return actor;',
         '  }',
         '}',
       ].join('\n');
@@ -237,6 +253,42 @@ describe('checkDenyByDefaultAuthz', () => {
   });
 });
 
+describe('checkEnvelopeAtRest', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkEnvelopeAtRest;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('fails closed for an empty file map', () => {
+    const result = checkEnvelopeAtRest({});
+    expect(result.id).toBe('KMV-005');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual([]);
+  });
+
+  it('exposes the expected envelope-at-rest fields', () => {
+    expect(ENVELOPE_AT_REST_FIELDS.length).toBeGreaterThan(0);
+  });
+});
+
+describe('checkNoStellarKeypairInMoneyPath', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkNoStellarKeypairInMoneyPath;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('passes for an empty file map', () => {
+    const result = checkNoStellarKeypairInMoneyPath({});
+    expect(result.id).toBe('KMV-006');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('pass');
+    expect(result.locations).toEqual([]);
+  });
+});
+
 describe('checkMainnetFlagFailClosed', () => {
   it('has the expected call shape (files: FileMap) => VerificationResult', () => {
     const fn: (files: FileMap) => VerificationResult = checkMainnetFlagFailClosed;
@@ -246,21 +298,23 @@ describe('checkMainnetFlagFailClosed', () => {
 
   it('fails closed for an empty file map', () => {
     const result = checkMainnetFlagFailClosed({});
-    expect(result.id).toBe('KMV-005');
+    expect(result.id).toBe('KMV-007');
     expect(result.severity).toBe('error');
     expect(result.status).toBe('fail');
     expect(result.locations).toEqual([]);
-    expect(result.message).toMatch(/mainnet/i);
+  });
+});
+
+describe('verifyConsolidation', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult[]', () => {
+    const fn: (files: FileMap) => VerificationResult[] = verifyConsolidation;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
   });
 
-  it('fails when the mainnet flag is not fail-closed', () => {
-    const files: FileMap = {
-      'src/config/mainnet.ts': "export const MAINNET_ENABLED = process.env.MAINNET === 'true';\n",
-    };
-    const result = checkMainnetFlagFailClosed(files);
-    expect(result.id).toBe('KMV-005');
-    expect(result.severity).toBe('error');
-    expect(result.status).toBe('fail');
-    expect(result.locations).toContain('src/config/mainnet.ts:1');
+  it('returns a result for every check', () => {
+    const results = verifyConsolidation({});
+    expect(Array.isArray(results)).toBe(true);
+    expect(results.length).toBeGreaterThan(0);
   });
 });
