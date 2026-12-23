@@ -1,10 +1,12 @@
 /**
- * Focused tests for the key-management consolidation verifier (#918, #1518).
+ * Focused tests for the key-management consolidation verifier (#918, #1518, #1519).
  *
- * These tests pin the public contract of `checkResponseRedaction` so that a
- * change to its signature or to its guard behaviour fails CI.
+ * These tests pin the public contract of `checkResponseRedaction` and
+ * `checkRequiredDocs` so that a change to their signatures or guard behaviour
+ * fails CI.
  */
 import {
+  checkRequiredDocs,
   checkResponseRedaction,
   type FileMap,
   type VerificationResult,
@@ -46,5 +48,27 @@ describe('checkResponseRedaction', () => {
     expect(result.status).toBe('fail');
     expect(result.severity).toBe('error');
     expect(result.locations).toEqual(['src/wallets/wallet.service.ts:3']);
+  });
+});
+
+describe('checkRequiredDocs', () => {
+  it('accepts a FileMap and returns a VerificationResult', () => {
+    const files: FileMap = {};
+    const result: VerificationResult = checkRequiredDocs(files);
+
+    expect(typeof result.id).toBe('string');
+    expect(typeof result.name).toBe('string');
+    expect(['error', 'warning']).toContain(result.severity);
+    expect(['pass', 'fail', 'warn', 'skip']).toContain(result.status);
+    expect(typeof result.message).toBe('string');
+    expect(Array.isArray(result.locations)).toBe(true);
+  });
+
+  it('fails for an empty file map (missing required docs guard)', () => {
+    const result = checkRequiredDocs({});
+
+    expect(result.status).toBe('fail');
+    expect(result.severity).toBe('error');
+    expect(result.locations).toEqual([]);
   });
 });
