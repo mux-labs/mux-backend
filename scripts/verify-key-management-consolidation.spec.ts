@@ -1,5 +1,6 @@
 /**
- * Signature and guard tests for verifyConsolidation (#1521) and loadFileMap (#1524).
+ * Signature and guard tests for verifyConsolidation (#1521), loadFileMap (#1524),
+ * and printHuman (#1525).
  *
  * These tests pin the exported signatures and the fail-closed guards they apply
  * to empty or unauthorized input, so a change to either the declaration or the
@@ -7,9 +8,11 @@
  */
 import {
   loadFileMap,
+  printHuman,
   verifyConsolidation,
   type FileMap,
   type VerificationResult,
+  type VerifySummary,
 } from './verify-key-management-consolidation';
 
 describe('verifyConsolidation signature and guard', () => {
@@ -51,5 +54,36 @@ describe('loadFileMap signature and guard', () => {
 
   it('fails closed on empty or unauthorized input with the current guard error', () => {
     expect(() => loadFileMap('')).toThrow();
+  });
+});
+
+describe('printHuman signature and guard', () => {
+  it('accepts (results, summary, rootDir) and returns void', () => {
+    const results: VerificationResult[] = [];
+    const summary: VerifySummary = {
+      total: 0,
+      passed: 0,
+      failed: 0,
+      warnings: 0,
+      skipped: 0,
+    };
+    const rootDir: string = '';
+
+    const output: void = printHuman(results, summary, rootDir);
+
+    expect(output).toBeUndefined();
+  });
+
+  it('fails closed on empty or unauthorized input with the current guard error', () => {
+    const results: VerificationResult[] = [];
+    const summary: VerifySummary = {
+      total: 0,
+      passed: 0,
+      failed: 0,
+      warnings: 0,
+      skipped: 0,
+    };
+
+    expect(() => printHuman(results, summary, '')).toThrow();
   });
 });
