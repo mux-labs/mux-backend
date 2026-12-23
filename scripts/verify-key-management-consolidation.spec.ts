@@ -1,11 +1,12 @@
 /**
- * Signature and guard tests for verifyConsolidation (#1521).
+ * Signature and guard tests for verifyConsolidation (#1521) and loadFileMap (#1524).
  *
- * These tests pin the exported signature of `verifyConsolidation` and the
- * fail-closed guard it applies to empty or unauthorized input, so a change to
- * either the declaration or the guard fails a focused test.
+ * These tests pin the exported signatures and the fail-closed guards they apply
+ * to empty or unauthorized input, so a change to either the declaration or the
+ * guard fails a focused test.
  */
 import {
+  loadFileMap,
   verifyConsolidation,
   type FileMap,
   type VerificationResult,
@@ -36,5 +37,19 @@ describe('verifyConsolidation signature and guard', () => {
     expect(guard?.severity).toBe('error');
     expect(guard?.id).toBe('KMV-000');
     expect(guard?.locations).toEqual([]);
+  });
+});
+
+describe('loadFileMap signature and guard', () => {
+  it('accepts a single rootDir: string and returns a FileMap', () => {
+    const rootDir: string = '';
+    const files: FileMap = loadFileMap(rootDir);
+
+    expect(typeof files).toBe('object');
+    expect(files).not.toBeNull();
+  });
+
+  it('fails closed on empty or unauthorized input with the current guard error', () => {
+    expect(() => loadFileMap('')).toThrow();
   });
 });
