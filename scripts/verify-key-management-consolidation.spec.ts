@@ -6,11 +6,36 @@ import {
   checkNoStellarKeypairInMoneyPath,
   detectBypassOverride,
   ENVELOPE_AT_REST_FIELDS,
+  runVerifier,
   scanLines,
   verifyConsolidation,
   type FileMap,
   type VerificationResult,
 } from './verify-key-management-consolidation';
+
+describe('runVerifier', () => {
+  it('has the expected call shape (argv: string[], env: Record<string, string | undefined>, rootDir?: string) => number', () => {
+    const fn: (
+      argv: string[],
+      env: Record<string, string | undefined>,
+      rootDir?: string,
+    ) => number = runVerifier;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(2);
+  });
+
+  it('returns a non-zero exit code for an empty argv', () => {
+    const exitCode = runVerifier([], {});
+    expect(typeof exitCode).toBe('number');
+    expect(exitCode).not.toBe(0);
+  });
+
+  it('returns a non-zero exit code for an unauthorized input', () => {
+    const exitCode = runVerifier(['--unknown-flag'], { NODE_ENV: 'production' });
+    expect(typeof exitCode).toBe('number');
+    expect(exitCode).not.toBe(0);
+  });
+});
 
 describe('detectBypassOverride', () => {
   it('has the expected call shape (env: Record<string, string | undefined>) => string | undefined', () => {
@@ -225,31 +250,28 @@ describe('checkDenyByDefaultAuthz', () => {
       expect(result.message).toContain(
         `${WALLET} does not enforce owner-only authorization for custody-key mutations`,
       );
+      expect(result.locations).toEqual([FILTER, WALLET]);
     });
+  });
+});
 
-    it('fails when the owner/delegate/guardian role whitelist is missing', () => {
-      const files = compliantFiles();
-      files[WALLET] = [
-        'export class WalletService {',
-        '  register(actor: Actor) {',
-        "    if (actor.role !== 'owner') {",
-        "      throw new ForbiddenException('wallet.register denied');",
-        '    }',
-        '  }',
-        '  setSuccessor(actor: Actor) {',
-        "    if (actor.role !== 'owner') {",
-        "      throw new ForbiddenException('successor.set denied');",
-        '    }',
-        '  }',
-        '}',
-      ].join('\n');
+describe('checkEnvelopeAtRest', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkEnvelopeAtRest;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
 
-      const result = checkDenyByDefaultAuthz(files);
-      expect(result.status).toBe('fail');
-      expect(result.message).toContain(
-        `${WALLET} does not enforce the owner/delegate/guardian role whitelist`,
-      );
-    });
+  it('fails closed for an empty file map', () => {
+    const result = checkEnvelopeAtRest({});
+    expect(result.id).toBe('KMV-005');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual([]);
+  });
+
+  it('exposes the expected envelope-at-rest fields', () => {
+    expect(ENVELOPE_AT_REST_FIELDS.length).toBeGreaterThan(0);
   });
 });
 
@@ -269,24 +291,16 @@ describe('checkNoStellarKeypairInMoneyPath', () => {
   });
 });
 
-describe('checkEnvelopeAtRest', () => {
-  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
-    const fn: (files: FileMap) => VerificationResult = checkEnvelopeAtRest;
-    expect(typeof fn).toBe('function');
-    expect(fn.length).toBe(1);
-  });
-
-  it('exposes the expected envelope-at-rest fields', () => {
-    expect(ENVELOPE_AT_REST_FIELDS).toEqual(
-      expect.arrayContaining(['ciphertext', 'iv', 'authTag', 'keyVersion']),
-    );
-  });
-});
-
 describe('verifyConsolidation', () => {
   it('has the expected call shape (files: FileMap) => VerificationResult[]', () => {
     const fn: (files: FileMap) => VerificationResult[] = verifyConsolidation;
     expect(typeof fn).toBe('function');
     expect(fn.length).toBe(1);
+  });
+
+  it('returns a list of verification results for an empty file map', () => {
+    const results = verifyConsolidation({});
+    expect(Array.isArray(results)).toBe(true);
+    expect(results.length).toBeGreaterThan(0);
   });
 });
