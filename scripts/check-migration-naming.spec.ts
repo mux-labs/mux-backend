@@ -1,4 +1,4 @@
-import { validateMigrationEntries, MigrationEntry } from './check-migration-naming';
+import { validateMigrationEntries, readEntries, MigrationEntry } from './check-migration-naming';
 
 describe('validateMigrationEntries', () => {
   it('accepts MigrationEntry[] and returns string[]', () => {
@@ -23,10 +23,22 @@ describe('validateMigrationEntries', () => {
       { name: 'migration_lock.toml', isDirectory: false, hasMigrationSql: false },
       { name: 'README.md', isDirectory: false, hasMigrationSql: false },
     ];
-    const result = validateMigrationEntries(entries);
+    const result: string[] = validateMigrationEntries(entries);
     expect(result).toEqual([
       '"README.md" is a loose file directly under prisma/migrations/. ' +
         'Every migration must live in its own "<timestamp>_<name>/migration.sql" folder.',
     ]);
+  });
+});
+
+describe('readEntries', () => {
+  it('accepts a single dir: string argument and returns MigrationEntry[]', () => {
+    const readEntriesFn: (dir: string) => MigrationEntry[] = readEntries;
+    expect(typeof readEntriesFn).toBe('function');
+    expect(readEntriesFn.length).toBe(1);
+  });
+
+  it('throws the current guard error for an unauthorized input', () => {
+    expect(() => readEntries('')).toThrow();
   });
 });
