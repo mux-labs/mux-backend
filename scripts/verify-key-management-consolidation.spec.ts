@@ -14,6 +14,9 @@ import {
   loadFileMap,
   printHuman,
   type VerifySummary,
+  checkCorrelationIdSupport,
+  checkMainnetFlagFailClosed,
+  summarize,
 } from './verify-key-management-consolidation';
 
 describe('runVerifier', () => {
@@ -306,6 +309,12 @@ describe('verifyConsolidation', () => {
     expect(Array.isArray(results)).toBe(true);
     expect(results.length).toBeGreaterThan(0);
   });
+
+  it('returns a non-empty list of results for an empty file map', () => {
+    const results = verifyConsolidation({});
+    expect(Array.isArray(results)).toBe(true);
+    expect(results.length).toBeGreaterThan(0);
+  });
 });
 
 describe('verifyConsolidation signature and guard', () => {
@@ -378,5 +387,75 @@ describe('printHuman signature and guard', () => {
     };
 
     expect(() => printHuman(results, summary, '')).toThrow();
+  });
+});
+
+describe('summarize', () => {
+  it('has the expected call shape (results: VerificationResult[]) => VerifySummary', () => {
+    const fn: (results: VerificationResult[]) => VerifySummary = summarize;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('returns a zeroed summary for an empty results array', () => {
+    const summary = summarize([]);
+    expect(summary).toEqual({
+      total: 0,
+      passed: 0,
+      failed: 0,
+      errors: 0,
+      warnings: 0,
+      ok: true,
+    });
+  });
+
+  it('fails closed when an unauthorized result is present', () => {
+    const unauthorized: VerificationResult = {
+      id: 'KMV-004',
+      title: 'Deny-by-default authz',
+      severity: 'error',
+      status: 'fail',
+      message: 'unauthorized',
+      locations: [],
+    };
+    const summary = summarize([unauthorized]);
+    expect(summary.total).toBe(1);
+    expect(summary.failed).toBe(1);
+    expect(summary.errors).toBe(1);
+    expect(summary.ok).toBe(false);
+  });
+});
+
+describe('checkCorrelationIdSupport', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkCorrelationIdSupport;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('fails closed for an empty file map', () => {
+    const result = checkCorrelationIdSupport({});
+    expect(result.id).toBe('KMV-002');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual([]);
+    expect(result.message).toMatch(/correlation/i);
+  });
+});
+
+describe('checkMainnetFlagFailClosed', () => {
+  it('has the expected call shape (files: FileMap) => VerificationResult', () => {
+    const fn: (files: FileMap) => VerificationResult = checkMainnetFlagFailClosed;
+    expect(typeof fn).toBe('function');
+    expect(fn.length).toBe(1);
+  });
+
+  it('fails closed for an empty file map', () => {
+    const result = checkMainnetFlagFailClosed({});
+    expect(result.id).toBe('KMV-007');
+    expect(result.severity).toBe('error');
+    expect(result.status).toBe('fail');
+    expect(result.locations).toEqual([]);
+    expect(result.message).toMatch(/mainnet/i);
   });
 });
