@@ -97,7 +97,7 @@ export function validateMigrationEntries(entries: MigrationEntry[]): string[] {
   return errors;
 }
 
-function readEntries(dir: string): MigrationEntry[] {
+export function readEntries(dir: string): MigrationEntry[] {
   return fs.readdirSync(dir).map((name) => {
     const full = path.join(dir, name);
     const isDirectory = fs.statSync(full).isDirectory();
